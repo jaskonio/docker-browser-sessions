@@ -36,15 +36,17 @@ func NewVNCHandler(sessions *session.Map) http.HandlerFunc {
 			log.Printf("[vnc] WS upgrade failed for session %s: %v", id[:8], err)
 			return
 		}
-		defer clientConn.Close()
 
 		tcpConn, err := net.Dial("tcp", sess.VNCAddr)
 		if err != nil {
 			log.Printf("[vnc] dial %s failed for session %s: %v", sess.VNCAddr, id[:8], err)
+			// Write close frame before closing so the client gets the real error code (1011).
 			_ = clientConn.WriteMessage(websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "VNC unreachable"))
+			clientConn.Close()
 			return
 		}
+		defer clientConn.Close()
 		defer tcpConn.Close()
 
 		log.Printf("[vnc] proxying session %s ↔ %s", id[:8], sess.VNCAddr)

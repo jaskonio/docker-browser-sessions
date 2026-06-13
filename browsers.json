@@ -6,6 +6,11 @@
         "120.0": {
           "image": "selenoid/chrome:120.0",
           "port": "4444"
+        },
+        "120.0-vnc": {
+          "image": "selenoid/vnc:chrome_120.0",
+          "port": "4444",
+          "vnc_port": "5900"
         }
       }
     },
