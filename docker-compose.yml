@@ -1,0 +1,23 @@
+services:
+  docker-session:
+    build: .
+    ports:
+      - "4444:4444"
+    volumes:
+      # Docker socket — required so the hub can create/start/stop browser containers.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # browsers.json is mounted so you can edit it without rebuilding the hub image.
+      - ./browsers.json:/app/browsers.json:ro
+    restart: unless-stopped
+    # Override CMD to tune limits or timeouts, e.g.:
+    # command: ["-listen", ":4444", "-config", "/app/browsers.json", "-selenium-limit", "5"]
+
+  ui:
+    build: ./ui
+    ports:
+      - "4200:80"
+    depends_on:
+      - docker-session
+    restart: unless-stopped
+    # nginx proxies /sessions, /wd, /session to docker-session:4444
+    # (see ui/nginx.conf). Access the UI at http://localhost:4200

@@ -1,0 +1,92 @@
+<div class="page">
+  <div class="page-header">
+    <div>
+      <div class="meta">Active Sessions</div>
+      <h1 class="page-title">Browser Sessions</h1>
+    </div>
+    <div class="live-indicator">
+      <span class="live-dot"></span>
+      Live · refresh 5s
+    </div>
+  </div>
+
+  @if (error) {
+    <div class="error-banner">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+        <circle cx="7" cy="7" r="6" stroke="currentColor" stroke-width="1.2"/>
+        <path d="M7 4v3.5M7 10h.01" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+      </svg>
+      {{ error }}
+    </div>
+  }
+
+  <div class="table-wrap">
+    @if (sessions.length === 0) {
+      <div class="empty">
+        <div class="empty-icon">⬡</div>
+        No active sessions — <a routerLink="/create" style="color: var(--primary)">start one</a>
+      </div>
+    } @else {
+      <table>
+        <thead>
+          <tr>
+            <th>Session ID</th>
+            <th>Protocol</th>
+            <th>Container</th>
+            <th>VNC</th>
+            <th>Last Activity</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (session of sessions; track session.id) {
+            <tr>
+              <td>
+                <span class="session-id" [title]="session.id">
+                  {{ truncate(session.id, 20) }}
+                </span>
+              </td>
+              <td>
+                <span class="badge" [class]="session.protocol === 'selenium' ? 'badge-selenium' : 'badge-playwright'">
+                  {{ session.protocol }}
+                </span>
+              </td>
+              <td>
+                <span class="container-id" [title]="session.containerId">
+                  {{ truncate(session.containerId, 12) }}
+                </span>
+              </td>
+              <td>
+                <div class="vnc-indicator" [class.active]="session.vncAddr">
+                  <span class="vnc-dot" [class.active]="session.vncAddr"></span>
+                  {{ session.vncAddr ? 'ready' : 'n/a' }}
+                </div>
+              </td>
+              <td>
+                <span class="activity">
+                  {{ session.lastActivity | date:'HH:mm:ss' }}
+                </span>
+              </td>
+              <td>
+                <div class="actions">
+                  @if (session.vncAddr) {
+                    <button class="btn btn-vnc" (click)="viewVnc(session.id)">
+                      VNC
+                    </button>
+                  }
+                  <button
+                    class="btn btn-stop"
+                    [disabled]="!canStop(session)"
+                    [title]="session.protocol === 'playwright' ? 'Playwright sessions stop when the WebSocket disconnects' : 'Stop session'"
+                    (click)="stop(session)">
+                    {{ stopping.has(session.id) ? 'Stopping…' : 'Stop' }}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </div>
+</div>

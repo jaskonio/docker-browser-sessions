@@ -1,0 +1,89 @@
+<div class="page">
+  <div class="page-header">
+    <div class="breadcrumb">
+      <a routerLink="/">Sessions</a>
+      <span>/</span>
+      <span>New</span>
+    </div>
+    <div class="meta">Create</div>
+    <h1 class="page-title">New Session</h1>
+  </div>
+
+  <div class="card">
+    <!-- Protocol selector -->
+    <div class="protocol-tabs">
+      <button
+        class="protocol-tab"
+        [class.active]="protocol === 'selenium'"
+        (click)="setProtocol('selenium')">
+        Selenium
+      </button>
+      <button
+        class="protocol-tab"
+        [class.active]="protocol === 'playwright'"
+        (click)="setProtocol('playwright')">
+        Playwright
+      </button>
+    </div>
+
+    @if (protocol === 'selenium') {
+      <form (ngSubmit)="submit()">
+        <div class="field">
+          <label class="field-label" for="browser">Browser</label>
+          <select id="browser" [(ngModel)]="browserName" name="browser" (change)="onBrowserChange()">
+            @for (b of browsers; track b.name) {
+              <option [value]="b.name">{{ b.name }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="version">Version</label>
+          <select id="version" [(ngModel)]="browserVersion" name="version">
+            @for (v of availableVersions; track v) {
+              <option [value]="v">{{ v }}</option>
+            }
+          </select>
+          <div class="hint">
+            Versions tagged <code style="color:var(--tertiary)">-vnc</code> expose a VNC live view.
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button type="button" class="btn-cancel" routerLink="/">Cancel</button>
+          <button type="submit" class="btn-submit" [disabled]="loading">
+            {{ loading ? 'Creating…' : 'Create Session' }}
+          </button>
+        </div>
+      </form>
+    } @else {
+      <div class="info-box">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;margin-top:1px">
+          <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.2"/>
+          <path d="M8 5v4M8 11h.01" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+        <span>
+          Playwright sessions are created by your automation script — connect with
+          <code>chromium.connect('ws://&lt;host&gt;:4444/?version=1.60.0')</code>.
+          The session appears in the list automatically once the WebSocket is established.
+        </span>
+      </div>
+    }
+
+    @if (createdSessionId) {
+      <div class="success-banner">
+        <div class="success-title">Session created</div>
+        <div class="success-id">{{ createdSessionId }}</div>
+        <button
+          style="margin-top:8px;font-size:12px;color:var(--tertiary);background:transparent;cursor:pointer;text-align:left;"
+          (click)="goToSessions()">
+          View in sessions list →
+        </button>
+      </div>
+    }
+
+    @if (error) {
+      <div class="error-banner">{{ error }}</div>
+    }
+  </div>
+</div>
