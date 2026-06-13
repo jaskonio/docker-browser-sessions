@@ -1,5 +1,4 @@
 #!/bin/bash
-set -e
 
 SCREEN_RESOLUTION=${SCREEN_RESOLUTION:-"1920x1080x24"}
 DISPLAY_NUM=${DISPLAY_NUM:-99}
@@ -16,22 +15,15 @@ clean() {
 
 trap clean SIGINT SIGTERM
 
-# xvfb-run manages the Xvfb lifecycle; fluxbox runs as its client so the
-# display stays alive as long as the container is up.
 /usr/bin/xvfb-run -l -n "$DISPLAY_NUM" \
     -s "-ac -screen 0 $SCREEN_RESOLUTION -noreset -listen tcp" \
     /usr/bin/fluxbox -display "$DISPLAY" -log /dev/null 2>/dev/null &
 XVFB_PID=$!
 
-# Wait until the window manager is actually responding — not just Xvfb.
-# wmctrl -m queries the WM via EWMH; it fails until fluxbox is ready.
-# Using xdpyinfo here is NOT enough: it passes as soon as Xvfb is up,
-# before fluxbox starts, leaving a black screen in VNC.
-retcode=1
-until [ $retcode -eq 0 ]; do
-    DISPLAY="$DISPLAY" wmctrl -m >/dev/null 2>&1
-    retcode=$?
-    [ $retcode -ne 0 ] && sleep 0.1
+# wmctrl -m queries the WM via EWMH — fails until fluxbox is ready.
+# Placed in the 'until' condition so failures don't trigger an early exit.
+until DISPLAY="$DISPLAY" wmctrl -m >/dev/null 2>&1; do
+    sleep 0.1
 done
 
 if [ "${ENABLE_VNC}" == "true" ]; then
@@ -47,7 +39,6 @@ if [ "${ENABLE_VNC}" == "true" ]; then
     X11VNC_PID=$!
 fi
 
-# Browsers launched by playwright inherit DISPLAY=:$DISPLAY_NUM automatically.
 npx "playwright@1.60.0" run-server \
     --port "$PW_PORT" \
     --host 0.0.0.0 &
