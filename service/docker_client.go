@@ -24,8 +24,9 @@ type CreateResponse struct {
 }
 
 // ContainerInfo holds the Docker inspect data we need.
+// Ports maps container port (e.g. "4444") to the bound "host:port".
 type ContainerInfo struct {
-	HostPort string // "host:port" of the first bound service port
+	Ports map[string]string
 }
 
 // DockerClient is a narrow interface over the Docker daemon.

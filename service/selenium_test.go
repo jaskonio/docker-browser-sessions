@@ -15,11 +15,11 @@ import (
 )
 
 type mockDockerClient struct {
-	createID        string
-	inspectHostPort string
-	lastCreateCfg   service.ContainerConfig
-	stopCalled      bool
-	removeCalled    bool
+	createID      string
+	inspectPorts  map[string]string // container port → "host:port"
+	lastCreateCfg service.ContainerConfig
+	stopCalled    bool
+	removeCalled  bool
 }
 
 func (m *mockDockerClient) ContainerCreate(_ context.Context, cfg service.ContainerConfig, _ service.HostConfig, _ string) (service.CreateResponse, error) {
@@ -39,7 +39,7 @@ func (m *mockDockerClient) ImagePull(_ context.Context, _ string) (io.ReadCloser
 	return io.NopCloser(strings.NewReader("")), nil
 }
 func (m *mockDockerClient) ContainerInspect(_ context.Context, _ string) (service.ContainerInfo, error) {
-	return service.ContainerInfo{HostPort: m.inspectHostPort}, nil
+	return service.ContainerInfo{Ports: m.inspectPorts}, nil
 }
 
 func TestSeleniumStarter_UsesCorrectImage(t *testing.T) {
@@ -50,7 +50,7 @@ func TestSeleniumStarter_UsesCorrectImage(t *testing.T) {
 	defer fakeContainer.Close()
 
 	addr := strings.TrimPrefix(fakeContainer.URL, "http://")
-	mock := &mockDockerClient{createID: "ctr-abc", inspectHostPort: addr}
+	mock := &mockDockerClient{createID: "ctr-abc", inspectPorts: map[string]string{"4444": addr}}
 	cfg := config.BrowserVersion{Image: "selenoid/chrome:120.0", Port: "4444"}
 
 	svc, err := service.NewSeleniumStarter(mock, cfg, 0).StartWithCancel()
@@ -67,7 +67,7 @@ func TestSeleniumStarter_CancelStopsAndRemovesContainer(t *testing.T) {
 	defer fakeContainer.Close()
 
 	addr := strings.TrimPrefix(fakeContainer.URL, "http://")
-	mock := &mockDockerClient{createID: "ctr-xyz", inspectHostPort: addr}
+	mock := &mockDockerClient{createID: "ctr-xyz", inspectPorts: map[string]string{"4444": addr}}
 	cfg := config.BrowserVersion{Image: "selenoid/chrome:120.0", Port: "4444"}
 
 	svc, err := service.NewSeleniumStarter(mock, cfg, 0).StartWithCancel()
@@ -77,4 +77,42 @@ func TestSeleniumStarter_CancelStopsAndRemovesContainer(t *testing.T) {
 
 	assert.True(t, mock.stopCalled)
 	assert.True(t, mock.removeCalled)
+}
+
+func TestSeleniumStarter_VNCAddrPopulatedWhenConfigured(t *testing.T) {
+	fakeContainer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer fakeContainer.Close()
+
+	addr := strings.TrimPrefix(fakeContainer.URL, "http://")
+	mock := &mockDockerClient{
+		createID: "ctr-vnc",
+		inspectPorts: map[string]string{
+			"4444": addr,
+			"5900": "127.0.0.1:32900",
+		},
+	}
+	cfg := config.BrowserVersion{Image: "selenoid/vnc:chrome_120.0", Port: "4444", VNCPort: "5900"}
+
+	svc, err := service.NewSeleniumStarter(mock, cfg, 0).StartWithCancel()
+
+	require.NoError(t, err)
+	assert.Equal(t, "127.0.0.1:32900", svc.VNCAddr)
+}
+
+func TestSeleniumStarter_VNCAddrEmptyWhenNotConfigured(t *testing.T) {
+	fakeContainer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer fakeContainer.Close()
+
+	addr := strings.TrimPrefix(fakeContainer.URL, "http://")
+	mock := &mockDockerClient{createID: "ctr-novnc", inspectPorts: map[string]string{"4444": addr}}
+	cfg := config.BrowserVersion{Image: "selenoid/chrome:120.0", Port: "4444"}
+
+	svc, err := service.NewSeleniumStarter(mock, cfg, 0).StartWithCancel()
+
+	require.NoError(t, err)
+	assert.Empty(t, svc.VNCAddr)
 }

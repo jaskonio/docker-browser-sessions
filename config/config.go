@@ -7,8 +7,9 @@ import (
 )
 
 type BrowserVersion struct {
-	Image string `json:"image"`
-	Port  string `json:"port"`
+	Image   string `json:"image"`
+	Port    string `json:"port"`
+	VNCPort string `json:"vnc_port,omitempty"`
 }
 
 type BrowserEntry struct {
@@ -20,6 +21,7 @@ type PlaywrightVersion struct {
 	Image   string   `json:"image"`
 	Command []string `json:"command"`
 	Port    string   `json:"port"`
+	VNCPort string   `json:"vnc_port,omitempty"`
 }
 
 type Config struct {

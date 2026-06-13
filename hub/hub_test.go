@@ -83,3 +83,26 @@ func TestHub_WebSocketOnWdHubPath_RoutesToSelenium(t *testing.T) {
 
 	assert.True(t, seleniumCalled)
 }
+
+func TestHub_VNCPath_RoutesToVNCHandler(t *testing.T) {
+	var vncCalled bool
+	h := &hub.Hub{
+		SeleniumHandler: func(w http.ResponseWriter, r *http.Request) {
+			t.Error("selenium handler must not be called for VNC path")
+		},
+		PlaywrightHandler: func(w http.ResponseWriter, r *http.Request) {
+			t.Error("playwright handler must not be called for VNC path")
+		},
+		VNCHandler: func(w http.ResponseWriter, r *http.Request) {
+			vncCalled = true
+			w.WriteHeader(http.StatusSwitchingProtocols)
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/session/abc123/vnc", nil)
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.True(t, vncCalled)
+}

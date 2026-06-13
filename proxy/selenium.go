@@ -69,6 +69,7 @@ func NewSeleniumHandler(sessions *session.Map, queue *protect.Queue, manager ser
 				ContainerID:  svc.ContainerID,
 				Cancel:       func() { svc.Cancel(); queue.Release() },
 				LastActivity: time.Now(),
+				VNCAddr:      svc.VNCAddr,
 			})
 		})(w, r)
 	})

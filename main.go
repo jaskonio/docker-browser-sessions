@@ -49,6 +49,8 @@ func main() {
 	h := &hub.Hub{
 		SeleniumHandler:   proxy.NewSeleniumHandler(sessions, seleniumQ, mgr).ServeHTTP,
 		PlaywrightHandler: proxy.NewPlaywrightHandler(sessions, playwrightQ, mgr).ServeHTTP,
+		VNCHandler:        proxy.NewVNCHandler(sessions),
+		SessionsHandler:   proxy.NewSessionsHandler(sessions),
 	}
 
 	go reapIdleSessions(sessions, *idleTimeout)
@@ -189,26 +191,34 @@ func (s *shellDockerClient) ContainerInspect(ctx context.Context, id string) (se
 	}
 	log.Printf("[docker] inspect %s ports raw: %s", shortID(id), strings.TrimSpace(string(out)))
 
-	var ports map[string][]struct {
+	var rawPorts map[string][]struct {
 		HostIP   string `json:"HostIp"`
 		HostPort string `json:"HostPort"`
 	}
-	if err := json.Unmarshal(out, &ports); err != nil {
+	if err := json.Unmarshal(out, &rawPorts); err != nil {
 		return service.ContainerInfo{}, fmt.Errorf("parse ports for %s: %w", id, err)
 	}
 
-	for _, bindings := range ports {
-		if len(bindings) > 0 {
-			host := bindings[0].HostIP
-			if host == "" || host == "0.0.0.0" {
-				host = "127.0.0.1"
-			}
-			return service.ContainerInfo{HostPort: host + ":" + bindings[0].HostPort}, nil
+	result := make(map[string]string, len(rawPorts))
+	for containerPort, bindings := range rawPorts {
+		if len(bindings) == 0 {
+			continue
 		}
+		host := bindings[0].HostIP
+		if host == "" || host == "0.0.0.0" {
+			host = "127.0.0.1"
+		}
+		// containerPort is "4444/tcp" — strip the protocol suffix for the map key.
+		key := strings.SplitN(containerPort, "/", 2)[0]
+		result[key] = host + ":" + bindings[0].HostPort
 	}
-	// Dump container logs to help diagnose why no ports were bound
-	if logsOut, logsErr := exec.CommandContext(ctx, "docker", "logs", "--tail", "20", id).CombinedOutput(); logsErr == nil {
-		log.Printf("[docker] container %s logs:\n%s", shortID(id), string(logsOut))
+
+	if len(result) == 0 {
+		// Dump container logs to help diagnose why no ports were bound
+		if logsOut, logsErr := exec.CommandContext(ctx, "docker", "logs", "--tail", "20", id).CombinedOutput(); logsErr == nil {
+			log.Printf("[docker] container %s logs:\n%s", shortID(id), string(logsOut))
+		}
+		return service.ContainerInfo{}, fmt.Errorf("no port bindings for container %s", shortID(id))
 	}
-	return service.ContainerInfo{}, fmt.Errorf("no port bindings for container %s", shortID(id))
+	return service.ContainerInfo{Ports: result}, nil
 }

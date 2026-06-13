@@ -28,10 +28,14 @@ func NewPlaywrightStarter(client DockerClient, cfg config.PlaywrightVersion, tim
 func (p *playwrightDocker) StartWithCancel() (*StartedService, error) {
 	ctx := context.Background()
 
+	ports := []string{p.cfg.Port}
+	if p.cfg.VNCPort != "" {
+		ports = append(ports, p.cfg.VNCPort)
+	}
 	log.Printf("[playwright] creating container image=%s port=%s", p.cfg.Image, p.cfg.Port)
 	resp, err := p.client.ContainerCreate(ctx,
 		ContainerConfig{Image: p.cfg.Image, Cmd: p.cfg.Command},
-		HostConfig{Ports: []string{p.cfg.Port}},
+		HostConfig{Ports: ports},
 		"",
 	)
 	if err != nil {
@@ -51,9 +55,10 @@ func (p *playwrightDocker) StartWithCancel() (*StartedService, error) {
 		_ = p.client.ContainerRemove(ctx, resp.ID)
 		return nil, fmt.Errorf("playwright: inspect container %s: %w", short(resp.ID), err)
 	}
-	log.Printf("[playwright] container port binding: %s → %s", short(resp.ID), info.HostPort)
+	hostPort := info.Ports[p.cfg.Port]
+	log.Printf("[playwright] container port binding: %s → %s", short(resp.ID), hostPort)
 
-	wsURL := fmt.Sprintf("ws://%s", info.HostPort)
+	wsURL := fmt.Sprintf("ws://%s", hostPort)
 	log.Printf("[playwright] waiting for WS readiness at %s (timeout=%s)", wsURL, p.timeout)
 	if err := waitWS(wsURL, p.timeout); err != nil {
 		_ = p.client.ContainerStop(ctx, resp.ID)
@@ -74,6 +79,7 @@ func (p *playwrightDocker) StartWithCancel() (*StartedService, error) {
 		Protocol:    session.ProtocolPlaywright,
 		ContainerID: resp.ID,
 		Cancel:      cancel,
+		VNCAddr:     info.Ports[p.cfg.VNCPort],
 	}, nil
 }
 

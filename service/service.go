@@ -12,6 +12,7 @@ type StartedService struct {
 	Protocol    session.Protocol
 	ContainerID string
 	Cancel      func()
+	VNCAddr     string // empty if VNC is not configured for this image
 }
 
 // Starter creates a container session and returns a ready-to-proxy service.

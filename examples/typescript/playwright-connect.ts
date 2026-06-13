@@ -17,6 +17,8 @@ async function main() {
   const heading = await page.locator('h1').textContent();
   console.log('Heading:', heading);
 
+  await new Promise((resolve) => setTimeout(resolve, 500_000)); // wait 5 seconds to see the page
+  
   await browser.close();
   console.log('Done.');
 }

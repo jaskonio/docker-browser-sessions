@@ -32,7 +32,7 @@ func TestPlaywrightStarter_UsesExactImageTag(t *testing.T) {
 	defer srv.Close()
 
 	addr := strings.TrimPrefix(srv.URL, "http://")
-	mock := &mockDockerClient{createID: "pw-001", inspectHostPort: addr}
+	mock := &mockDockerClient{createID: "pw-001", inspectPorts: map[string]string{"3000": addr}}
 	cfg := config.PlaywrightVersion{
 		Image:   "mcr.microsoft.com/playwright:v1.60.0-noble",
 		Command: []string{"npx", "playwright@1.60.0", "run-server", "--port", "3000", "--host", "0.0.0.0"},
@@ -51,7 +51,7 @@ func TestPlaywrightStarter_CommandInjectedVerbatim(t *testing.T) {
 	defer srv.Close()
 
 	addr := strings.TrimPrefix(srv.URL, "http://")
-	mock := &mockDockerClient{createID: "pw-002", inspectHostPort: addr}
+	mock := &mockDockerClient{createID: "pw-002", inspectPorts: map[string]string{"3000": addr}}
 	cmd := []string{"npx", "playwright@1.60.0", "run-server", "--port", "3000"}
 	cfg := config.PlaywrightVersion{
 		Image:   "mcr.microsoft.com/playwright:v1.60.0-noble",
@@ -70,7 +70,7 @@ func TestPlaywrightStarter_CancelStopsAndRemovesContainer(t *testing.T) {
 	defer srv.Close()
 
 	addr := strings.TrimPrefix(srv.URL, "http://")
-	mock := &mockDockerClient{createID: "pw-003", inspectHostPort: addr}
+	mock := &mockDockerClient{createID: "pw-003", inspectPorts: map[string]string{"3000": addr}}
 	cfg := config.PlaywrightVersion{
 		Image:   "mcr.microsoft.com/playwright:v1.60.0-noble",
 		Command: []string{"npx", "playwright@1.60.0", "run-server"},

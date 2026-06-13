@@ -1,0 +1,100 @@
+package proxy
+
+import (
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+
+	"github.com/docker-navigator/docker-session/session"
+	"github.com/gorilla/websocket"
+)
+
+// NewVNCHandler returns a handler that proxies WebSocket → raw TCP to the container VNC port.
+// Route: GET /session/{id}/vnc (WebSocket upgrade required).
+func NewVNCHandler(sessions *session.Map) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := vncSessionID(r.URL.Path)
+		if id == "" {
+			http.NotFound(w, r)
+			return
+		}
+
+		sess, ok := sessions.Get(id)
+		if !ok {
+			http.Error(w, "session not found", http.StatusNotFound)
+			return
+		}
+		if sess.VNCAddr == "" {
+			http.Error(w, "VNC not configured for this session", http.StatusConflict)
+			return
+		}
+
+		clientConn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			log.Printf("[vnc] WS upgrade failed for session %s: %v", id[:8], err)
+			return
+		}
+		defer clientConn.Close()
+
+		tcpConn, err := net.Dial("tcp", sess.VNCAddr)
+		if err != nil {
+			log.Printf("[vnc] dial %s failed for session %s: %v", sess.VNCAddr, id[:8], err)
+			_ = clientConn.WriteMessage(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "VNC unreachable"))
+			return
+		}
+		defer tcpConn.Close()
+
+		log.Printf("[vnc] proxying session %s ↔ %s", id[:8], sess.VNCAddr)
+
+		done := make(chan struct{}, 2)
+
+		// WebSocket → TCP
+		go func() {
+			defer func() { done <- struct{}{} }()
+			for {
+				_, msg, err := clientConn.ReadMessage()
+				if err != nil {
+					return
+				}
+				if _, err := tcpConn.Write(msg); err != nil {
+					return
+				}
+			}
+		}()
+
+		// TCP → WebSocket
+		go func() {
+			defer func() { done <- struct{}{} }()
+			buf := make([]byte, 32*1024)
+			for {
+				n, err := tcpConn.Read(buf)
+				if n > 0 {
+					if err2 := clientConn.WriteMessage(websocket.BinaryMessage, buf[:n]); err2 != nil {
+						return
+					}
+				}
+				if err != nil {
+					if err != io.EOF {
+						log.Printf("[vnc] TCP read error for session %s: %v", id[:8], err)
+					}
+					return
+				}
+			}
+		}()
+
+		<-done
+		log.Printf("[vnc] session %s disconnected", id[:8])
+	}
+}
+
+// vncSessionID extracts the session ID from /session/{id}/vnc.
+func vncSessionID(path string) string {
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) == 3 && parts[0] == "session" && parts[2] == "vnc" && parts[1] != "" {
+		return parts[1]
+	}
+	return ""
+}

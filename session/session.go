@@ -19,6 +19,7 @@ type Session struct {
 	ContainerID  string
 	Cancel       func()
 	LastActivity time.Time
+	VNCAddr      string // empty if VNC is not configured for this session
 }
 
 type Map struct {

@@ -81,6 +81,7 @@ func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager s
 				URL:          svc.URL,
 				ContainerID:  svc.ContainerID,
 				LastActivity: time.Now(),
+				VNCAddr:      svc.VNCAddr,
 				Cancel: func() {
 					svc.Cancel()
 					queue.Release()
