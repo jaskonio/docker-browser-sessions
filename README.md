@@ -23,6 +23,7 @@ No Docker SDK in the binary. Container lifecycle is managed via the `docker` CLI
 
 ## Quick start
 
+**Binary (local Go toolchain)**
 ```bash
 go build -o docker-session .          # Linux/macOS
 go build -o docker-session.exe .      # Windows
@@ -30,7 +31,18 @@ go build -o docker-session.exe .      # Windows
 ./docker-session -config browsers.json
 ```
 
-The hub listens on `:4444` by default.
+**Docker Compose (no Go required)**
+```bash
+docker compose up --build
+```
+
+The hub listens on `:4444` by default. The compose file mounts `/var/run/docker.sock` so the hub can manage browser containers on the host Docker daemon, and mounts `browsers.json` as a read-only volume so you can edit it without rebuilding.
+
+To override flags:
+```yaml
+# docker-compose.yml
+command: ["-listen", ":4444", "-config", "/app/browsers.json", "-selenium-limit", "5"]
+```
 
 ---
 
@@ -112,10 +124,25 @@ WebSocket endpoint. Starts a Docker container running `playwright run-server` fo
 const browser = await chromium.connect('ws://localhost:4444/?version=1.60.0');
 ```
 
+**VNC-enabled example** (version `1.60.0-vnc`):
+```typescript
+const browser = await chromium.connect('ws://localhost:4444/?version=1.60.0-vnc', {
+  headers: {
+    // Tells playwright run-server to launch Chromium headed so it renders on
+    // the Xvfb display that x11vnc is capturing. Without this the browser
+    // runs headless and VNC shows a blank desktop.
+    'x-playwright-launch-options': JSON.stringify({
+      headless: false,
+      args: ['--disable-dev-shm-usage'],
+    }),
+  },
+});
+```
+
 **Notes**
 - Subject to the `-playwright-limit` concurrency queue.
 - Version must be an exact match — no `latest`, no range resolution.
-- The hub forwards client headers (e.g. `x-playwright-browser`) to the container.
+- The hub forwards all client headers to the container (including `x-playwright-launch-options` and `x-playwright-browser`).
 
 ---
 
