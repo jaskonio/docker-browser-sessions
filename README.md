@@ -34,6 +34,18 @@ The hub listens on `:4444` by default.
 
 ---
 
+## Building the browser images
+
+The `images/playwright-vnc/` directory contains a VNC-enabled Playwright image.
+
+```bash
+docker build -t docker-session/playwright-vnc:1.60.0 images/playwright-vnc/
+```
+
+That tag matches the default entry in `browsers.json` (`"1.60.0-vnc"`). Change the tag if you're targeting a different Playwright version — and update `browsers.json` accordingly.
+
+---
+
 ## Endpoints
 
 ### `POST /wd/hub/session` — Create Selenium session

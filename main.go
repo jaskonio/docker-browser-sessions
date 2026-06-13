@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -55,11 +57,18 @@ func main() {
 
 	go reapIdleSessions(sessions, *idleTimeout)
 
-	srv := &http.Server{Addr: *listen, Handler: h}
+	// Bind first so a port conflict fails immediately with a clear error,
+	// before printing "listening" or starting any background work.
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		log.Fatalf("listen: %v", err)
+	}
+	log.Printf("[docker-session] listening on %s", ln.Addr())
+
+	srv := &http.Server{Handler: h}
 	go func() {
-		log.Printf("[docker-session] listening on %s", *listen)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("listen: %v", err)
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			log.Printf("[docker-session] serve error: %v", err)
 		}
 	}()
 
@@ -68,6 +77,7 @@ func main() {
 	<-quit
 
 	log.Println("[docker-session] shutting down — cancelling all sessions")
+
 	// Collect cancel funcs before calling them: Each holds RLock, and Playwright's
 	// Cancel calls sessions.Remove (Lock) — calling Cancel inside Each deadlocks.
 	var cancels []func()
@@ -76,10 +86,27 @@ func main() {
 			cancels = append(cancels, s.Cancel)
 		}
 	})
-	for _, c := range cancels {
-		c()
+
+	// Run all docker stop/rm calls concurrently — each can take up to 10 s.
+	// Sequential execution multiplies that by the number of active sessions.
+	cancelDone := make(chan struct{})
+	go func() {
+		var wg sync.WaitGroup
+		for _, c := range cancels {
+			wg.Add(1)
+			c := c
+			go func() { defer wg.Done(); c() }()
+		}
+		wg.Wait()
+		close(cancelDone)
+	}()
+	select {
+	case <-cancelDone:
+	case <-time.After(12 * time.Second):
+		log.Println("[docker-session] session cleanup timed out")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
 	log.Println("[docker-session] stopped")

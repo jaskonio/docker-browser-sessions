@@ -4,6 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         xvfb \
         x11vnc \
         fluxbox \
+        wmctrl \
     && rm -rf /var/lib/apt/lists/*
 
 ENV DISPLAY_NUM=99
