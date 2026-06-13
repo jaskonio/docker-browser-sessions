@@ -37,6 +37,12 @@
         "0.0.0.0"
       ],
       "port": "3000"
+    },
+    "1.60.0-vnc": {
+      "image": "docker-session/playwright-vnc:1.60.0",
+      "command": [],
+      "port": "3000",
+      "vnc_port": "5900"
     }
   }
 }

@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 
 // El hub corre en :4444 y la versión viaja como query param.
 // Debe estar en browsers.json: "playwright": { "1.60.0": { ... } }
-const HUB_URL = 'ws://localhost:4444/?version=1.60.0';
+const HUB_URL = 'ws://localhost:4444/?version=1.60.0-vnc';
 
 async function main() {
   console.log(`Connecting to ${HUB_URL} ...`);

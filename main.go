@@ -68,11 +68,17 @@ func main() {
 	<-quit
 
 	log.Println("[docker-session] shutting down — cancelling all sessions")
+	// Collect cancel funcs before calling them: Each holds RLock, and Playwright's
+	// Cancel calls sessions.Remove (Lock) — calling Cancel inside Each deadlocks.
+	var cancels []func()
 	sessions.Each(func(_ string, s *session.Session) {
 		if s.Cancel != nil {
-			s.Cancel()
+			cancels = append(cancels, s.Cancel)
 		}
 	})
+	for _, c := range cancels {
+		c()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
