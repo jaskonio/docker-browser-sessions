@@ -33,6 +33,7 @@ func main() {
 		playwrightLimit = flag.Int("playwright-limit", 10, "Max concurrent Playwright sessions")
 		startupTimeout  = flag.Duration("startup-timeout", 30*time.Second, "Container startup timeout")
 		idleTimeout     = flag.Duration("idle-timeout", 5*time.Minute, "Session idle timeout")
+		containerHost   = flag.String("container-host", "127.0.0.1", "Host used to reach Docker port bindings (use host.docker.internal when running inside Docker)")
 	)
 	flag.Parse()
 
@@ -41,7 +42,7 @@ func main() {
 		log.Fatalf("load config: %v", err)
 	}
 
-	dc := &shellDockerClient{}
+	dc := &shellDockerClient{containerHost: *containerHost}
 
 	sessions := session.NewMap()
 	seleniumQ := protect.New(*seleniumLimit)
@@ -162,7 +163,9 @@ func shortID(id string) string {
 // shellDockerClient implements service.DockerClient by shelling out to the docker CLI.
 // This avoids importing github.com/docker/docker +incompatible, which does not compile
 // with Go 1.26+ due to an internal package shadowing bug in the SDK.
-type shellDockerClient struct{}
+type shellDockerClient struct {
+	containerHost string // host used to reach Docker port bindings; "127.0.0.1" locally, "host.docker.internal" inside Docker
+}
 
 func (s *shellDockerClient) ContainerCreate(ctx context.Context, cfg service.ContainerConfig, host service.HostConfig, name string) (service.CreateResponse, error) {
 	args := []string{"create"}
@@ -239,7 +242,7 @@ func (s *shellDockerClient) ContainerInspect(ctx context.Context, id string) (se
 		}
 		host := bindings[0].HostIP
 		if host == "" || host == "0.0.0.0" {
-			host = "127.0.0.1"
+			host = s.containerHost
 		}
 		// containerPort is "4444/tcp" — strip the protocol suffix for the map key.
 		key := strings.SplitN(containerPort, "/", 2)[0]

@@ -1,16 +1,16 @@
 {
   "/sessions": {
-    "target": "http://localhost:4444",
+    "target": "http://docker-session:4444",
     "secure": false,
     "changeOrigin": true
   },
   "/wd": {
-    "target": "http://localhost:4444",
+    "target": "http://docker-session:4444",
     "secure": false,
     "changeOrigin": true
   },
   "/session": {
-    "target": "http://localhost:4444",
+    "target": "http://docker-session:4444",
     "secure": false,
     "changeOrigin": true,
     "ws": true

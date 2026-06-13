@@ -8,9 +8,12 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # browsers.json is mounted so you can edit it without rebuilding the hub image.
       - ./browsers.json:/app/browsers.json:ro
+    # When the hub runs inside Docker, spawned containers' port bindings land on the host.
+    # host.docker.internal resolves to the host machine from inside the container.
+    command: ["-listen", ":4444", "-config", "/app/browsers.json", "-container-host", "host.docker.internal"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
-    # Override CMD to tune limits or timeouts, e.g.:
-    # command: ["-listen", ":4444", "-config", "/app/browsers.json", "-selenium-limit", "5"]
 
   ui:
     build: ./ui
