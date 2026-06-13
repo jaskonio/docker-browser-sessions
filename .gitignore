@@ -1,0 +1,29 @@
+# Binaries
+docker-session
+docker-session.exe
+docker-session.exe~
+*.exe
+*.exe~
+
+# Test artifacts
+coverage.out
+coverage.html
+
+# Go workspace
+vendor/
+
+# Node (examples)
+examples/typescript/node_modules/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local config overrides
+browsers.local.json

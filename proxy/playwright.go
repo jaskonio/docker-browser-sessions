@@ -1,0 +1,171 @@
+package proxy
+
+import (
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/docker-navigator/docker-session/protect"
+	"github.com/docker-navigator/docker-session/service"
+	"github.com/docker-navigator/docker-session/session"
+	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
+)
+
+var upgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool { return true },
+}
+
+// NewPlaywrightHandler returns a handler that manages the full Playwright WS session lifecycle.
+func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager service.Manager) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		version := r.URL.Query().Get("version")
+		log.Printf("[playwright] new connection request version=%s remote=%s", version, r.RemoteAddr)
+
+		queue.Protect(func(w http.ResponseWriter, r *http.Request) {
+			starter, ok := manager.Find(session.ProtocolPlaywright, "playwright", version, 0)
+			if !ok {
+				log.Printf("[playwright] version %q not in config", version)
+				queue.Drop()
+				conn, err := upgrader.Upgrade(w, r, nil)
+				if err != nil {
+					http.Error(w, "playwright version not in config", http.StatusBadRequest)
+					return
+				}
+				_ = conn.WriteMessage(websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.CloseNormalClosure, "version not configured: "+version))
+				conn.Close()
+				return
+			}
+
+			svc, err := starter.StartWithCancel()
+			if err != nil {
+				log.Printf("[playwright] start failed: %v", err)
+				queue.Drop()
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			queue.Create()
+			log.Printf("[playwright] container ready at %s", svc.URL)
+
+			clientConn, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				log.Printf("[playwright] upgrade client WS failed: %v", err)
+				svc.Cancel()
+				queue.Release()
+				return
+			}
+			log.Printf("[playwright] client WS upgraded, forwarding headers to container")
+
+			// Forward client headers (especially x-playwright-browser) to the container.
+			// The Playwright run-server uses x-playwright-browser to know which browser type
+			// to prepare in its initial response. Without it the client gets an empty object.
+			containerConn, err := dialContainerWS(svc.URL.String(), forwardHeaders(r.Header), 3)
+			if err != nil {
+				log.Printf("[playwright] dial container %s failed after retries: %v", svc.URL, err)
+				_ = clientConn.WriteMessage(websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "container unreachable"))
+				clientConn.Close()
+				svc.Cancel()
+				queue.Release()
+				return
+			}
+			log.Printf("[playwright] proxying client ↔ container %s", svc.URL)
+
+			sid := uuid.New().String()
+			done := make(chan struct{})
+
+			sessions.Put(sid, &session.Session{
+				Protocol:     session.ProtocolPlaywright,
+				URL:          svc.URL,
+				ContainerID:  svc.ContainerID,
+				LastActivity: time.Now(),
+				Cancel: func() {
+					svc.Cancel()
+					queue.Release()
+					sessions.Remove(sid)
+				},
+			})
+
+			teardown := func() {
+				select {
+				case <-done:
+				default:
+					close(done)
+					clientConn.Close()
+					containerConn.Close()
+					log.Printf("[playwright] session %s torn down", sid[:8])
+					if s, ok := sessions.Get(sid); ok {
+						s.Cancel()
+					}
+				}
+			}
+
+			// Client → Container
+			go func() {
+				defer teardown()
+				for {
+					mt, msg, err := clientConn.ReadMessage()
+					if err != nil {
+						return
+					}
+					if err := containerConn.WriteMessage(mt, msg); err != nil {
+						return
+					}
+					if s, ok := sessions.Get(sid); ok {
+						s.LastActivity = time.Now()
+					}
+				}
+			}()
+
+			// Container → Client
+			go func() {
+				defer teardown()
+				for {
+					mt, msg, err := containerConn.ReadMessage()
+					if err != nil {
+						return
+					}
+					if err := clientConn.WriteMessage(mt, msg); err != nil {
+						return
+					}
+				}
+			}()
+		})(w, r)
+	})
+}
+
+// forwardHeaders copies client headers to forward to the container WebSocket,
+// excluding the standard WebSocket handshake headers that gorilla adds automatically.
+func forwardHeaders(h http.Header) http.Header {
+	skip := map[string]struct{}{
+		"upgrade": {}, "connection": {}, "host": {}, "origin": {},
+		"sec-websocket-key": {}, "sec-websocket-version": {},
+		"sec-websocket-extensions": {}, "sec-websocket-protocol": {},
+	}
+	fwd := http.Header{}
+	for k, v := range h {
+		if _, blocked := skip[strings.ToLower(k)]; !blocked {
+			fwd[k] = v
+		}
+	}
+	return fwd
+}
+
+// dialContainerWS attempts a WebSocket dial up to maxAttempts times, forwarding headers.
+func dialContainerWS(url string, headers http.Header, maxAttempts int) (*websocket.Conn, error) {
+	var lastErr error
+	for i := 0; i < maxAttempts; i++ {
+		if i > 0 {
+			log.Printf("[playwright] dial retry %d/%d to %s", i+1, maxAttempts, url)
+			time.Sleep(500 * time.Millisecond)
+		}
+		conn, _, err := websocket.DefaultDialer.Dial(url, headers)
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+	}
+	return nil, lastErr
+}

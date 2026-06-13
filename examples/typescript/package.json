@@ -1,0 +1,21 @@
+{
+  "name": "docker-session-examples",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "playwright": "ts-node playwright-connect.ts",
+    "playwright:screenshot": "ts-node playwright-screenshot.ts",
+    "selenium": "ts-node selenium-connect.ts",
+    "features": "ts-node playwright-features.ts"
+  },
+  "dependencies": {
+    "playwright": "1.60.0",
+    "selenium-webdriver": "^4.27.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/selenium-webdriver": "^4.1.26",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.0"
+  }
+}
