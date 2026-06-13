@@ -6,7 +6,17 @@ const HUB_URL = 'ws://localhost:4444/?version=1.60.0-vnc';
 
 async function main() {
   console.log(`Connecting to ${HUB_URL} ...`);
-  const browser = await chromium.connect(HUB_URL);
+  const browser = await chromium.connect(HUB_URL, {
+    headers: {
+      // playwright run-server reads this header to set browser launch options.
+      // headless:false is required for the browser to render on the Xvfb display
+      // that x11vnc is capturing. Without it Chromium runs headless and is invisible in VNC.
+      'x-playwright-launch-options': JSON.stringify({
+        headless: false,
+        args: ['--disable-dev-shm-usage'],
+      }),
+    },
+  });
 
   const page = await browser.newPage();
   await page.goto('https://marca.com');
