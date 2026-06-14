@@ -12,6 +12,7 @@ type Hub struct {
 	PlaywrightHandler http.HandlerFunc
 	VNCHandler        http.HandlerFunc
 	SessionsHandler   http.HandlerFunc
+	VersionHandler    http.HandlerFunc
 }
 
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +31,10 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/sessions" {
 		h.SessionsHandler(w, r)
+		return
+	}
+	if r.URL.Path == "/version" {
+		h.VersionHandler(w, r)
 		return
 	}
 	http.NotFound(w, r)

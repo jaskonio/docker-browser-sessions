@@ -54,3 +54,26 @@ func (c *Config) FindPlaywright(version string) (PlaywrightVersion, bool) {
 	v, ok := c.Playwright[version]
 	return v, ok
 }
+
+// AllImages returns the deduplicated list of all Docker images referenced in the config.
+func (c *Config) AllImages() []string {
+	seen := make(map[string]struct{})
+	var images []string
+	add := func(img string) {
+		if img != "" {
+			if _, ok := seen[img]; !ok {
+				seen[img] = struct{}{}
+				images = append(images, img)
+			}
+		}
+	}
+	for _, entry := range c.Browsers {
+		for _, v := range entry.Versions {
+			add(v.Image)
+		}
+	}
+	for _, pw := range c.Playwright {
+		add(pw.Image)
+	}
+	return images
+}

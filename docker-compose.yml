@@ -1,5 +1,6 @@
 services:
   docker-session:
+    profiles: ["hub", "full"]
     build: .
     ports:
       - "4444:4444"
@@ -16,6 +17,7 @@ services:
     restart: unless-stopped
 
   ui:
+    profiles: ["full"]
     build: ./ui
     ports:
       - "4200:80"
@@ -24,3 +26,20 @@ services:
     restart: unless-stopped
     # nginx proxies /sessions, /wd, /session to docker-session:4444
     # (see ui/nginx.conf). Access the UI at http://localhost:4200
+
+  # Hot-reload dev service: mounts local source and runs with go run.
+  # Use: docker compose --profile dev up
+  docker-session-dev:
+    profiles: ["dev"]
+    image: golang:1.25-alpine
+    ports:
+      - "4444:4444"
+    command: ["go", "run", "."]
+    volumes:
+      - .:/app
+      - /var/run/docker.sock:/var/run/docker.sock
+    working_dir: /app
+    environment:
+      DOCKER_SESSION_CONTAINER_HOST: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

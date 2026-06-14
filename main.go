@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,15 +26,46 @@ import (
 	"github.com/docker-navigator/docker-session/session"
 )
 
+var (
+	Version   = "dev"
+	BuildTime = "unknown"
+)
+
+func envString(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func envInt(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return fallback
+}
+
+func envDuration(key string, fallback time.Duration) time.Duration {
+	if v := os.Getenv(key); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
+		}
+	}
+	return fallback
+}
+
 func main() {
 	var (
-		listen          = flag.String("listen", ":4444", "Address to listen on")
-		configPath      = flag.String("config", "browsers.json", "Path to browsers config file")
-		seleniumLimit   = flag.Int("selenium-limit", 10, "Max concurrent Selenium sessions")
-		playwrightLimit = flag.Int("playwright-limit", 10, "Max concurrent Playwright sessions")
-		startupTimeout  = flag.Duration("startup-timeout", 30*time.Second, "Container startup timeout")
-		idleTimeout     = flag.Duration("idle-timeout", 5*time.Minute, "Session idle timeout")
-		containerHost   = flag.String("container-host", "127.0.0.1", "Host used to reach Docker port bindings (use host.docker.internal when running inside Docker)")
+		listen          = flag.String("listen", envString("DOCKER_SESSION_LISTEN", ":4444"), "Address to listen on")
+		configPath      = flag.String("config", envString("DOCKER_SESSION_CONFIG", "browsers.json"), "Path to browsers config file")
+		seleniumLimit   = flag.Int("selenium-limit", envInt("DOCKER_SESSION_SELENIUM_LIMIT", 10), "Max concurrent Selenium sessions")
+		playwrightLimit = flag.Int("playwright-limit", envInt("DOCKER_SESSION_PLAYWRIGHT_LIMIT", 10), "Max concurrent Playwright sessions")
+		startupTimeout  = flag.Duration("startup-timeout", envDuration("DOCKER_SESSION_STARTUP_TIMEOUT", 30*time.Second), "Container startup timeout")
+		idleTimeout     = flag.Duration("idle-timeout", envDuration("DOCKER_SESSION_IDLE_TIMEOUT", 5*time.Minute), "Session idle timeout")
+		containerHost   = flag.String("container-host", envString("DOCKER_SESSION_CONTAINER_HOST", "127.0.0.1"), "Host used to reach Docker port bindings (use host.docker.internal when running inside Docker)")
+		prefetch        = flag.Bool("prefetch", false, "Pull all configured images at startup in the background")
 	)
 	flag.Parse()
 
@@ -44,16 +76,44 @@ func main() {
 
 	dc := &shellDockerClient{containerHost: *containerHost}
 
+	log.Printf("[docker-session] version=%s built=%s", Version, BuildTime)
+
+	if *prefetch {
+		for _, img := range cfg.AllImages() {
+			img := img
+			go func() {
+				log.Printf("[prefetch] pulling %s", img)
+				if _, err := dc.ImagePull(context.Background(), img); err != nil {
+					log.Printf("[prefetch] %s: %v", img, err)
+					return
+				}
+				log.Printf("[prefetch] %s ready", img)
+			}()
+		}
+	}
+
 	sessions := session.NewMap()
 	seleniumQ := protect.New(*seleniumLimit)
 	playwrightQ := protect.New(*playwrightLimit)
 	mgr := &configManager{cfg: cfg, docker: dc, startupTimeout: *startupTimeout}
+
+	setupConfigReload(mgr, configPath)
+
+	versionJSON, _ := json.Marshal(map[string]any{
+		"version":   Version,
+		"buildTime": BuildTime,
+		"protocols": []string{"selenium", "playwright"},
+	})
 
 	h := &hub.Hub{
 		SeleniumHandler:   proxy.NewSeleniumHandler(sessions, seleniumQ, mgr).ServeHTTP,
 		PlaywrightHandler: proxy.NewPlaywrightHandler(sessions, playwrightQ, mgr).ServeHTTP,
 		VNCHandler:        proxy.NewVNCHandler(sessions),
 		SessionsHandler:   proxy.NewSessionsHandler(sessions),
+		VersionHandler: func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(versionJSON)
+		},
 	}
 
 	go reapIdleSessions(sessions, *idleTimeout)
@@ -141,22 +201,33 @@ func reapIdleSessions(sessions *session.Map, idleTimeout time.Duration) {
 }
 
 // configManager implements service.Manager using the loaded config.
+// cfg is protected by mu so that Reload can swap it without races.
 type configManager struct {
+	mu             sync.RWMutex
 	cfg            *config.Config
 	docker         service.DockerClient
 	startupTimeout time.Duration
 }
 
+func (m *configManager) Reload(cfg *config.Config) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cfg = cfg
+}
+
 func (m *configManager) Find(protocol session.Protocol, name, version string, _ uint64) (service.Starter, bool) {
+	m.mu.RLock()
+	cfg := m.cfg
+	m.mu.RUnlock()
 	switch protocol {
 	case session.ProtocolSelenium:
-		v, ok := m.cfg.FindBrowser(name, version)
+		v, ok := cfg.FindBrowser(name, version)
 		if !ok {
 			return nil, false
 		}
 		return service.NewSeleniumStarter(m.docker, v, m.startupTimeout), true
 	case session.ProtocolPlaywright:
-		v, ok := m.cfg.FindPlaywright(version)
+		v, ok := cfg.FindPlaywright(version)
 		if !ok {
 			return nil, false
 		}
