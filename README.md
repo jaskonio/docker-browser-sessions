@@ -48,13 +48,18 @@ command: ["-listen", ":4444", "-config", "/app/browsers.json", "-selenium-limit"
 
 ## Building the browser images
 
-The `images/playwright-vnc/` directory contains a VNC-enabled Playwright image.
+The `images/playwright-vnc/` directory contains a VNC-enabled Playwright image. Use the included `build.sh` script — it accepts a version and an optional Ubuntu distro (default: `noble`):
 
 ```bash
-docker build -t docker-session/playwright-vnc:1.60.0 images/playwright-vnc/
+# Default distro (noble = Ubuntu 24.04)
+bash images/playwright-vnc/build.sh 1.60.0
+
+# Explicit distro
+bash images/playwright-vnc/build.sh 1.60.0 jammy   # Ubuntu 22.04
+bash images/playwright-vnc/build.sh 1.60.0 focal   # Ubuntu 20.04
 ```
 
-That tag matches the default entry in `browsers.json` (`"1.60.0-vnc"`). Change the tag if you're targeting a different Playwright version — and update `browsers.json` accordingly.
+The script prints the exact `browsers.json` snippet to add after the build completes. Available distros mirror the tags published at `mcr.microsoft.com/playwright`: `noble`, `jammy`, `focal`.
 
 ---
 
@@ -68,6 +73,8 @@ Creates a new Selenium WebDriver session. Starts a Docker container with the req
 ```http
 POST /wd/hub/session
 Content-Type: application/json
+X-Session-Name: my-session        (optional)
+X-Session-Group: ci-pipeline      (optional, default: "default")
 
 {
   "capabilities": {
@@ -84,6 +91,8 @@ Content-Type: application/json
 **Notes**
 - Subject to the `-selenium-limit` concurrency queue.
 - `browserVersion` must match a key in `browsers.json`. Omit it to use the `default` version.
+- `X-Session-Name` defaults to the Docker container ID if omitted.
+- `X-Session-Group` defaults to `"default"` if omitted.
 
 ---
 
@@ -121,13 +130,20 @@ WebSocket endpoint. Starts a Docker container running `playwright run-server` fo
 
 **Client example**
 ```typescript
-const browser = await chromium.connect('ws://localhost:4444/?version=1.60.0');
+const browser = await chromium.connect('ws://localhost:4444/?version=1.60.0', {
+  headers: {
+    'X-Session-Name':  'my-session',    // optional, defaults to container ID
+    'X-Session-Group': 'ci-pipeline',   // optional, defaults to "default"
+  },
+});
 ```
 
 **VNC-enabled example** (version `1.60.0-vnc`):
 ```typescript
 const browser = await chromium.connect('ws://localhost:4444/?version=1.60.0-vnc', {
   headers: {
+    'X-Session-Name':  'my-vnc-session',
+    'X-Session-Group': 'ci-pipeline',
     // Tells playwright run-server to launch Chromium headed so it renders on
     // the Xvfb display that x11vnc is capturing. Without this the browser
     // runs headless and VNC shows a blank desktop.
@@ -143,6 +159,7 @@ const browser = await chromium.connect('ws://localhost:4444/?version=1.60.0-vnc'
 - Subject to the `-playwright-limit` concurrency queue.
 - Version must be an exact match — no `latest`, no range resolution.
 - The hub forwards all client headers to the container (including `x-playwright-launch-options` and `x-playwright-browser`).
+- `X-Session-Name` and `X-Session-Group` are consumed by the hub and are NOT forwarded to the container.
 
 ---
 
@@ -188,13 +205,17 @@ Returns a JSON array of all currently active sessions (both Selenium and Playwri
     "protocol": "selenium",
     "containerId": "a1b2c3d4e5f6",
     "vncAddr": "127.0.0.1:32900",
-    "lastActivity": "2026-06-13T12:34:56Z"
+    "lastActivity": "2026-06-13T12:34:56Z",
+    "name": "my-session",
+    "group": "ci-pipeline"
   },
   {
     "id": "def456-xxxx-yyyy",
     "protocol": "playwright",
     "containerId": "b2c3d4e5f6a1",
-    "lastActivity": "2026-06-13T12:35:10Z"
+    "lastActivity": "2026-06-13T12:35:10Z",
+    "name": "b2c3d4e5f6a1",
+    "group": "default"
   }
 ]
 ```
@@ -208,6 +229,8 @@ Returns a JSON array of all currently active sessions (both Selenium and Playwri
 | `containerId` | Docker container ID (first 12 chars) |
 | `vncAddr` | Internal host:port of the VNC server. Only present if VNC is configured. |
 | `lastActivity` | Timestamp of last proxied request (used for idle reaping) |
+| `name` | Human-readable label. Set via `X-Session-Name` header; defaults to container ID. |
+| `group` | Logical group for the session. Set via `X-Session-Group` header; defaults to `"default"`. |
 
 Returns `[]` when no sessions are active.
 

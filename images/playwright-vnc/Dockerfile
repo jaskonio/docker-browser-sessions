@@ -1,4 +1,12 @@
-FROM mcr.microsoft.com/playwright:v1.60.0-noble
+ARG PW_VERSION=1.60.0
+ARG PW_DISTRO=noble
+
+FROM mcr.microsoft.com/playwright:v${PW_VERSION}-${PW_DISTRO}
+
+ARG PW_VERSION
+ARG PW_DISTRO
+ENV PW_VERSION=${PW_VERSION}
+ENV PW_DISTRO=${PW_DISTRO}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         xvfb \

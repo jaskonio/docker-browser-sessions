@@ -197,6 +197,20 @@ El hub lee este archivo al arrancar. Estructura:
 
 > **Playwright usa pin exacto**. No hay inferencia de versiones ni `latest`. Si el cliente pide `?version=1.61.0` y no está en el config, el hub cierra el WebSocket con error.
 
+### Imágenes VNC (Playwright)
+
+El directorio `images/playwright-vnc/` contiene una imagen con Xvfb + VNC habilitado. Para buildearla:
+
+```bash
+# Default: noble (Ubuntu 24.04)
+bash images/playwright-vnc/build.sh 1.60.0
+
+# Con distro explícita: noble | jammy | focal
+bash images/playwright-vnc/build.sh 1.60.0 jammy
+```
+
+El script imprime el bloque JSON listo para pegar en `browsers.json`. Los tags disponibles siguen el patrón `v{version}-{distro}` del registro `mcr.microsoft.com/playwright`.
+
 ### Pull de imágenes previo
 
 El hub hace pull automático al crear cada container, pero en entornos sin acceso a internet conviene hacer pull manual:
@@ -206,8 +220,11 @@ El hub hace pull automático al crear cada container, pero en entornos sin acces
 docker pull selenoid/chrome:120.0
 docker pull selenoid/firefox:121.0
 
-# Playwright
+# Playwright (sin VNC)
 docker pull mcr.microsoft.com/playwright:v1.60.0-noble
+
+# Playwright VNC (buildeada localmente)
+bash images/playwright-vnc/build.sh 1.60.0
 ```
 
 ---
@@ -268,11 +285,12 @@ docker-session -listen :4444 -config browsers.json -selenium-limit 5 -playwright
 
 El hub es compatible con cualquier cliente WebDriver estándar. El endpoint es `http://host:4444/wd/hub`.
 
+Los headers `X-Session-Name` y `X-Session-Group` son opcionales y permiten identificar y agrupar sesiones en la UI. Son consumidos por el hub y no se reenvían al container.
+
 ### Python (selenium)
 
 ```python
 from selenium import webdriver
-from selenium.webdriver.common.desired_capabilities import DesiredCapabilities
 
 options = webdriver.ChromeOptions()
 driver = webdriver.Remote(
@@ -300,9 +318,11 @@ driver.quit();
 ### curl (raw WebDriver)
 
 ```bash
-# Crear sesión
+# Crear sesión con nombre y grupo
 SESSION=$(curl -s -X POST http://localhost:4444/wd/hub/session \
   -H "Content-Type: application/json" \
+  -H "X-Session-Name: smoke-test" \
+  -H "X-Session-Group: ci-pipeline" \
   -d '{"capabilities":{"alwaysMatch":{"browserName":"chrome","browserVersion":"120.0"}}}' \
   | jq -r '.sessionId')
 
@@ -323,13 +343,21 @@ curl -s -X DELETE "http://localhost:4444/wd/hub/session/$SESSION"
 
 El hub escucha conexiones WebSocket en `ws://host:4444/?version=<versión exacta>`.
 
+Los headers `X-Session-Name` y `X-Session-Group` se pasan en el WebSocket upgrade para identificar y agrupar la sesión en la UI.
+
 ### Node.js
 
 ```javascript
 const { chromium } = require('playwright');
 
 const browser = await chromium.connect(
-  'ws://localhost:4444/?version=1.60.0'
+  'ws://localhost:4444/?version=1.60.0',
+  {
+    headers: {
+      'X-Session-Name':  'my-session',   // opcional, default: container ID
+      'X-Session-Group': 'ci-pipeline',  // opcional, default: "default"
+    },
+  }
 );
 
 const page = await browser.newPage();
@@ -345,7 +373,11 @@ from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
     browser = p.chromium.connect(
-        "ws://localhost:4444/?version=1.60.0"
+        "ws://localhost:4444/?version=1.60.0",
+        headers={
+            "X-Session-Name":  "my-session",
+            "X-Session-Group": "ci-pipeline",
+        },
     )
     page = browser.new_page()
     page.goto("https://example.com")
@@ -353,7 +385,7 @@ with sync_playwright() as p:
     browser.close()
 ```
 
-> El hub detecta el WebSocket upgrade y la ausencia del prefijo `/wd/hub` para rutear a Playwright. La versión viaja como query param porque sobrevive a la mayoría de clientes WebSocket sin configuración adicional.
+> El hub detecta el WebSocket upgrade y la ausencia del prefijo `/wd/hub` para rutear a Playwright. La versión viaja como query param porque sobrevive a la mayoría de clientes WebSocket sin configuración adicional. `X-Session-Name` y `X-Session-Group` son consumidos por el hub y no se reenvían al container.
 
 ---
 

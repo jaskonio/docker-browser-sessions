@@ -39,7 +39,7 @@ if [ "${ENABLE_VNC}" == "true" ]; then
     X11VNC_PID=$!
 fi
 
-npx "playwright@1.60.0" run-server \
+npx "playwright@${PW_VERSION}" run-server \
     --port "$PW_PORT" \
     --host 0.0.0.0 &
 PW_PID=$!
