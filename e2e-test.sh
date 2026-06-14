@@ -64,16 +64,26 @@ else
   exit 1
 fi
 
-# ── 4. npm install (idempotent) ───────────────────────────────────────────────
+# ── 4. /version endpoint ──────────────────────────────────────────────────────
+log "Checking /version endpoint..."
+VERSION_BODY=$(curl -sf http://localhost:4444/version 2>/dev/null || true)
+if echo "$VERSION_BODY" | grep -q '"version"'; then
+  REPORTED_VERSION=$(echo "$VERSION_BODY" | grep -o '"version":"[^"]*"' | cut -d'"' -f4 || true)
+  ok "/version returns JSON (version=${REPORTED_VERSION})"
+else
+  fail "/version did not return expected JSON — got: ${VERSION_BODY:0:80}"
+fi
+
+# ── 6. npm install (idempotent) ───────────────────────────────────────────────
 log "Ensuring npm dependencies are installed..."
 (cd "$EXAMPLES_DIR" && npm install --silent)
 
-# ── 5. Playwright end-to-end ──────────────────────────────────────────────────
+# ── 7. Playwright end-to-end ──────────────────────────────────────────────────
 log "Running Playwright example (1.60.0-vnc) in background..."
 (cd "$EXAMPLES_DIR" && npm run playwright) &
 PW_PID=$!
 
-# ── 6. VNC WebSocket probe ────────────────────────────────────────────────────
+# ── 8. VNC WebSocket probe ────────────────────────────────────────────────────
 # Wait for the session to appear in the hub (up to 30s).
 log "Waiting for VNC-capable session..."
 SESSION_ID=""
@@ -125,7 +135,7 @@ else
   fi
 fi
 
-# ── 7. Wait for playwright script to finish ───────────────────────────────────
+# ── 9. Wait for playwright script to finish ───────────────────────────────────
 log "Waiting for Playwright script to complete..."
 if wait $PW_PID; then
   ok "Playwright session lifecycle (connect → navigate → close)"

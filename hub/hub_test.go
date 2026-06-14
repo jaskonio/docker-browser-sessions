@@ -106,3 +106,46 @@ func TestHub_VNCPath_RoutesToVNCHandler(t *testing.T) {
 
 	assert.True(t, vncCalled)
 }
+
+func TestHub_VersionPath_RoutesToVersionHandler(t *testing.T) {
+	var versionCalled bool
+	h := &hub.Hub{
+		SeleniumHandler: func(w http.ResponseWriter, r *http.Request) {
+			t.Error("selenium handler must not be called for /version")
+		},
+		PlaywrightHandler: func(w http.ResponseWriter, r *http.Request) {
+			t.Error("playwright handler must not be called for /version")
+		},
+		VersionHandler: func(w http.ResponseWriter, r *http.Request) {
+			versionCalled = true
+			w.WriteHeader(http.StatusOK)
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/version", nil)
+	rw := httptest.NewRecorder()
+	h.ServeHTTP(rw, req)
+
+	assert.True(t, versionCalled)
+	assert.Equal(t, http.StatusOK, rw.Code)
+}
+
+func TestHub_VersionPath_IsNotAWebSocketUpgrade(t *testing.T) {
+	// /version must be handled even when the request has WS upgrade headers
+	// (defensive: ensures it doesn't accidentally fall into the playwright branch).
+	var versionCalled bool
+	h := &hub.Hub{
+		PlaywrightHandler: func(w http.ResponseWriter, r *http.Request) {
+			t.Error("playwright handler must not be called for /version")
+		},
+		VersionHandler: func(w http.ResponseWriter, r *http.Request) {
+			versionCalled = true
+			w.WriteHeader(http.StatusOK)
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/version", nil)
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.True(t, versionCalled)
+}

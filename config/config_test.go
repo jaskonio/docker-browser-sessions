@@ -95,3 +95,51 @@ func TestFindPlaywright_UnknownVersionReturnsFalse(t *testing.T) {
 	_, ok := cfg.FindPlaywright("1.99.0")
 	assert.False(t, ok)
 }
+
+func TestAllImages_ReturnsAllImagesDeduped(t *testing.T) {
+	json := `{
+		"browsers": {
+			"chrome": {"default":"120.0","versions":{"120.0":{"image":"selenoid/chrome:120.0","port":"4444"}}},
+			"firefox": {"default":"121.0","versions":{"121.0":{"image":"selenoid/firefox:121.0","port":"4444"}}}
+		},
+		"playwright": {
+			"1.60.0": {"image":"mcr.microsoft.com/playwright:v1.60.0-noble","command":[],"port":"3000"},
+			"1.60.0-vnc": {"image":"docker-session/playwright-vnc:1.60.0","command":[],"port":"3000"}
+		}
+	}`
+	cfg, err := config.Load(writeTempConfig(t, json))
+	require.NoError(t, err)
+
+	images := cfg.AllImages()
+	assert.Len(t, images, 4)
+	assert.Contains(t, images, "selenoid/chrome:120.0")
+	assert.Contains(t, images, "selenoid/firefox:121.0")
+	assert.Contains(t, images, "mcr.microsoft.com/playwright:v1.60.0-noble")
+	assert.Contains(t, images, "docker-session/playwright-vnc:1.60.0")
+}
+
+func TestAllImages_DeduplicatesDuplicateImages(t *testing.T) {
+	json := `{
+		"browsers": {
+			"chrome": {"default":"120.0","versions":{
+				"120.0": {"image":"selenoid/chrome:120.0","port":"4444"},
+				"120.1": {"image":"selenoid/chrome:120.0","port":"4444"}
+			}}
+		},
+		"playwright": {}
+	}`
+	cfg, err := config.Load(writeTempConfig(t, json))
+	require.NoError(t, err)
+
+	images := cfg.AllImages()
+	assert.Len(t, images, 1, "duplicate images must appear only once")
+	assert.Equal(t, "selenoid/chrome:120.0", images[0])
+}
+
+func TestAllImages_EmptyConfigReturnsEmpty(t *testing.T) {
+	json := `{"browsers":{},"playwright":{}}`
+	cfg, err := config.Load(writeTempConfig(t, json))
+	require.NoError(t, err)
+
+	assert.Empty(t, cfg.AllImages())
+}

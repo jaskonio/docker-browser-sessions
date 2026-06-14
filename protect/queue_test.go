@@ -67,6 +67,75 @@ func TestQueue_AtCapacityBlocksUntilRelease(t *testing.T) {
 	}
 }
 
+func TestQueue_Drop_ReleasesSlotWithoutCreatingSession(t *testing.T) {
+	q := protect.New(1)
+	handlerEntered := make(chan struct{})
+	handlerShouldExit := make(chan struct{})
+
+	go func() {
+		q.Protect(func(w http.ResponseWriter, r *http.Request) {
+			close(handlerEntered)
+			<-handlerShouldExit
+			// Drop instead of Create+Release — simulates startup failure.
+			q.Drop()
+		})(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	}()
+	<-handlerEntered
+
+	// A second request must be unblocked after Drop frees the slot.
+	secondDone := make(chan struct{})
+	go func() {
+		q.Protect(func(w http.ResponseWriter, r *http.Request) {
+			q.Create()
+			defer q.Release()
+		})(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+		close(secondDone)
+	}()
+
+	// At this point the slot is still held — second must wait.
+	select {
+	case <-secondDone:
+		t.Fatal("second request should be blocked while first holds the slot")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(handlerShouldExit) // trigger Drop
+
+	select {
+	case <-secondDone:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("second request must unblock after Drop releases the slot")
+	}
+
+	assert.Equal(t, 0, q.Used(), "used count must be 0 after Release")
+}
+
+func TestQueue_Pending_CountTracksLifecycle(t *testing.T) {
+	q := protect.New(2)
+
+	// No pending slots initially.
+	assert.Equal(t, 0, q.Pending())
+
+	handlerReady := make(chan struct{})
+	handlerExit := make(chan struct{})
+
+	go func() {
+		q.Protect(func(w http.ResponseWriter, r *http.Request) {
+			// After Protect() returns, a pending slot has been acquired.
+			close(handlerReady)
+			<-handlerExit
+			// Drop instead of Create so the pending slot is freed without Used.
+			q.Drop()
+		})(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	}()
+	<-handlerReady
+
+	assert.Equal(t, 1, q.Pending(), "pending count must be 1 inside handler before Create/Drop")
+	close(handlerExit)
+	time.Sleep(20 * time.Millisecond) // let Drop execute
+	assert.Equal(t, 0, q.Pending(), "pending count must be 0 after Drop")
+}
+
 func TestQueue_TwoQueuesAreIndependent(t *testing.T) {
 	seleniumQ := protect.New(1)
 	playwrightQ := protect.New(1)

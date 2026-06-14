@@ -20,6 +20,7 @@ import (
 
 	"github.com/docker-navigator/docker-session/config"
 	"github.com/docker-navigator/docker-session/hub"
+	"github.com/docker-navigator/docker-session/internal/reaper"
 	"github.com/docker-navigator/docker-session/protect"
 	"github.com/docker-navigator/docker-session/proxy"
 	"github.com/docker-navigator/docker-session/service"
@@ -173,30 +174,11 @@ func main() {
 	log.Println("[docker-session] stopped")
 }
 
-type reapEntry struct {
-	id     string
-	cancel func()
-}
-
 func reapIdleSessions(sessions *session.Map, idleTimeout time.Duration) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for range ticker.C {
-		// Collect under read lock only — do NOT call Cancel inside Each.
-		// Playwright's Cancel calls sessions.Remove (write lock) which would
-		// deadlock against the read lock held by Each.
-		var dead []reapEntry
-		sessions.Each(func(id string, s *session.Session) {
-			if time.Since(s.GetLastActivity()) > idleTimeout {
-				dead = append(dead, reapEntry{id: id, cancel: s.Cancel})
-			}
-		})
-		for _, d := range dead {
-			log.Printf("[reaper] idle session %s — cancelling", d.id)
-			if d.cancel != nil {
-				d.cancel()
-			}
-		}
+		reaper.Reap(sessions, idleTimeout)
 	}
 }
 
