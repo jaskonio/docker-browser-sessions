@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,7 @@ import (
 
 type stubStarter struct{ svc *service.StartedService }
 
-func (s *stubStarter) StartWithCancel() (*service.StartedService, error) { return s.svc, nil }
+func (s *stubStarter) StartWithCancel(_ context.Context) (*service.StartedService, error) { return s.svc, nil }
 
 type stubManager struct{ starter service.Starter }
 
@@ -40,12 +41,11 @@ func TestSeleniumHandler_SessionStoredAfterCreate(t *testing.T) {
 	}))
 	defer fakeContainer.Close()
 
-	cancelCalled := false
 	svc := &service.StartedService{
 		URL:         mustParseURL(fakeContainer.URL),
 		Protocol:    session.ProtocolSelenium,
 		ContainerID: "ctr-001",
-		Cancel:      func() { cancelCalled = true },
+		Cancel:      func() {},
 	}
 
 	sessions := session.NewMap()
@@ -60,7 +60,6 @@ func TestSeleniumHandler_SessionStoredAfterCreate(t *testing.T) {
 	s, ok := sessions.Get(sessionID)
 	assert.True(t, ok)
 	assert.Equal(t, session.ProtocolSelenium, s.Protocol)
-	_ = cancelCalled
 }
 
 func TestSeleniumHandler_DeleteRemovesSessionAndCallsCancel(t *testing.T) {
