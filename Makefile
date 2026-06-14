@@ -22,14 +22,16 @@ e2e:
 e2e-full:
 	bash e2e-test.sh
 
+PROFILE ?= hub
+
 docker-build:
 	docker compose build docker-session
 
 docker-up:
-	docker compose up -d
+	docker compose --profile $(PROFILE) up -d
 
 docker-down:
-	docker compose down
+	docker compose --profile $(PROFILE) down
 
 clean:
 	rm -f $(BIN) $(BIN).exe

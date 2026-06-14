@@ -46,7 +46,7 @@ fi
 
 # ── 3. Start services ─────────────────────────────────────────────────────────
 log "Starting docker compose..."
-(cd "$SCRIPT_DIR" && docker compose up -d)
+(cd "$SCRIPT_DIR" && docker compose --profile hub up -d)
 
 # Wait for the hub to be listening on :4444
 log "Waiting for hub on :4444..."

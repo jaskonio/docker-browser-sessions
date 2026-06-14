@@ -27,3 +27,5 @@ Thumbs.db
 
 # Local config overrides
 browsers.local.json
+
+.atl/
