@@ -91,14 +91,13 @@ func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager s
 			var once sync.Once
 			var cancelOnce sync.Once
 
-			sessions.Put(sid, &session.Session{
-				Protocol:     session.ProtocolPlaywright,
-				URL:          svc.URL,
-				ContainerID:  svc.ContainerID,
-				LastActivity: time.Now(),
-				VNCAddr:      svc.VNCAddr,
-				Name:         sessionName(r, svc.ContainerID),
-				Group:        sessionGroup(r),
+			sess := &session.Session{
+				Protocol:    session.ProtocolPlaywright,
+				URL:         svc.URL,
+				ContainerID: svc.ContainerID,
+				VNCAddr:     svc.VNCAddr,
+				Name:        sessionName(r, svc.ContainerID),
+				Group:       sessionGroup(r),
 				Cancel: func() {
 					cancelOnce.Do(func() {
 						svc.Cancel()
@@ -106,7 +105,9 @@ func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager s
 						sessions.Remove(sid)
 					})
 				},
-			})
+			}
+			sess.SetLastActivity(time.Now())
+			sessions.Put(sid, sess)
 
 			teardown := func() {
 				once.Do(func() {
@@ -152,17 +153,21 @@ func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager s
 	})
 }
 
+// skipHeaders is the set of WebSocket handshake headers that must not be
+// forwarded to the container — gorilla/websocket adds them automatically.
+// Defined at package level to avoid reallocating the map on every connection.
+var skipHeaders = map[string]struct{}{
+	"upgrade": {}, "connection": {}, "host": {}, "origin": {},
+	"sec-websocket-key": {}, "sec-websocket-version": {},
+	"sec-websocket-extensions": {}, "sec-websocket-protocol": {},
+}
+
 // forwardHeaders copies client headers to forward to the container WebSocket,
 // excluding the standard WebSocket handshake headers that gorilla adds automatically.
 func forwardHeaders(h http.Header) http.Header {
-	skip := map[string]struct{}{
-		"upgrade": {}, "connection": {}, "host": {}, "origin": {},
-		"sec-websocket-key": {}, "sec-websocket-version": {},
-		"sec-websocket-extensions": {}, "sec-websocket-protocol": {},
-	}
-	fwd := http.Header{}
+	fwd := make(http.Header, len(h))
 	for k, v := range h {
-		if _, blocked := skip[strings.ToLower(k)]; !blocked {
+		if _, blocked := skipHeaders[strings.ToLower(k)]; !blocked {
 			fwd[k] = v
 		}
 	}

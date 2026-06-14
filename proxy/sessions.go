@@ -21,21 +21,18 @@ type sessionInfo struct {
 // NewSessionsHandler returns a handler that lists all active sessions as JSON.
 func NewSessionsHandler(sessions *session.Map) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var list []sessionInfo
+		list := make([]sessionInfo, 0, sessions.Len())
 		sessions.Each(func(id string, s *session.Session) {
 			list = append(list, sessionInfo{
 				ID:           id,
 				Protocol:     string(s.Protocol),
 				ContainerID:  s.ContainerID,
 				VNCAddr:      s.VNCAddr,
-				LastActivity: s.LastActivity,
+				LastActivity: s.GetLastActivity(),
 				Name:         s.Name,
 				Group:        s.Group,
 			})
 		})
-		if list == nil {
-			list = []sessionInfo{}
-		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(list) //nolint:errcheck
 	}

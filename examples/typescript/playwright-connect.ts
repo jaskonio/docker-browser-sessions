@@ -28,6 +28,8 @@ async function main() {
 
   const heading = await page.locator('h1').textContent();
   console.log('Heading:', heading);
+
+  await new Promise((resolve) => setTimeout(resolve, 20_000)); // wait 5 seconds to see the page in VNC
   
   await browser.close();
   console.log('Done.');

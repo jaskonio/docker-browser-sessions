@@ -23,13 +23,13 @@ func NewSeleniumHandler(sessions *session.Map, queue *protect.Queue, manager ser
 		if sid := extractSessionID(r.URL.Path); sid != "" {
 			if sess, ok := sessions.Get(sid); ok {
 				if r.Method == http.MethodDelete {
-					proxyRequest(w, r, sess.URL)
+					serveWithCachedProxy(w, r, sess)
 					sess.Cancel()
 					sessions.Remove(sid)
 					return
 				}
 				sessions.UpdateActivity(sid)
-				proxyRequest(w, r, sess.URL)
+				serveWithCachedProxy(w, r, sess)
 				return
 			}
 		}
@@ -63,16 +63,19 @@ func NewSeleniumHandler(sessions *session.Map, queue *protect.Queue, manager ser
 				return
 			}
 
-			sessions.Put(sid, &session.Session{
-				Protocol:     session.ProtocolSelenium,
-				URL:          svc.URL,
-				ContainerID:  svc.ContainerID,
-				Cancel:       func() { svc.Cancel(); queue.Release() },
-				LastActivity: time.Now(),
-				VNCAddr:      svc.VNCAddr,
-				Name:         sessionName(r, svc.ContainerID),
-				Group:        sessionGroup(r),
-			})
+			cachedProxy := httputil.NewSingleHostReverseProxy(svc.URL)
+			sess := &session.Session{
+				Protocol:    session.ProtocolSelenium,
+				URL:         svc.URL,
+				ContainerID: svc.ContainerID,
+				Cancel:      func() { svc.Cancel(); queue.Release() },
+				VNCAddr:     svc.VNCAddr,
+				Name:        sessionName(r, svc.ContainerID),
+				Group:       sessionGroup(r),
+				Proxy:       cachedProxy,
+			}
+			sess.SetLastActivity(time.Now())
+			sessions.Put(sid, sess)
 		})(w, r)
 	})
 }
@@ -83,12 +86,14 @@ func extractSessionID(path string) string {
 	if !strings.HasPrefix(path, prefix) {
 		return ""
 	}
-	rest := strings.TrimPrefix(path, prefix)
-	parts := strings.SplitN(rest, "/", 2)
-	if len(parts) == 0 || parts[0] == "" {
+	rest := path[len(prefix):]
+	if rest == "" {
 		return ""
 	}
-	return parts[0]
+	if i := strings.IndexByte(rest, '/'); i > 0 {
+		return rest[:i]
+	}
+	return rest
 }
 
 func extractSessionIDFromBody(body []byte) string {
@@ -99,6 +104,15 @@ func extractSessionIDFromBody(body []byte) string {
 		return ""
 	}
 	return resp.SessionID
+}
+
+// serveWithCachedProxy uses the pre-built ReverseProxy stored on the session,
+// avoiding a new allocation (and new transport) on every Selenium command.
+func serveWithCachedProxy(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	r.URL.Host = sess.URL.Host
+	r.URL.Scheme = sess.URL.Scheme
+	r.Host = sess.URL.Host
+	sess.Proxy.ServeHTTP(w, r)
 }
 
 func proxyRequest(w http.ResponseWriter, r *http.Request, target *url.URL) {

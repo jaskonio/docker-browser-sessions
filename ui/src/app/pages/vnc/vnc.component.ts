@@ -145,13 +145,10 @@ export class VncComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.rfb.addEventListener('disconnect', (e: Event) => {
       const detail = (e as CustomEvent).detail;
-      if (detail?.clean === false) {
-        this.status = 'error';
-        this.errorMsg = 'VNC connection lost unexpectedly.';
-      } else {
-        this.status = 'error';
-        this.errorMsg = 'VNC session closed.';
-      }
+      this.status = 'error';
+      this.errorMsg = detail?.clean === false
+        ? 'VNC session ended (connection closed by server).'
+        : 'VNC session closed.';
     });
   }
 

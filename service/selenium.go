@@ -78,18 +78,28 @@ func (s *seleniumDocker) StartWithCancel() (*StartedService, error) {
 }
 
 func waitHTTP(targetURL string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		req, _ := http.NewRequest(http.MethodHead, targetURL, nil)
+	// Use a short per-probe timeout so a hung container does not hold the
+	// queue slot for the OS TCP timeout (which can be several minutes).
+	// The context carries the overall deadline; each request also has an
+	// independent 2 s client timeout so a single probe never blocks longer
+	// than that even if context cancellation is slightly delayed.
+	probeClient := &http.Client{Timeout: 2 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	for {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodHead, targetURL, nil)
 		req.Close = true
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := probeClient.Do(req)
 		if resp != nil {
 			_ = resp.Body.Close()
 		}
 		if err == nil {
 			return nil
 		}
+		// If the overall deadline expired, surface that as the error.
+		if ctx.Err() != nil {
+			return fmt.Errorf("%s did not respond within %v", targetURL, timeout)
+		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	return fmt.Errorf("%s did not respond within %v", targetURL, timeout)
 }

@@ -37,15 +37,20 @@ func startEchoTCP(t *testing.T) string {
 	return ln.Addr().String()
 }
 
+func newVNCSession(protocol session.Protocol, vncAddr string) *session.Session {
+	s := &session.Session{
+		Protocol: protocol,
+		VNCAddr:  vncAddr,
+	}
+	s.SetLastActivity(time.Now())
+	return s
+}
+
 func TestVNCHandler_ProxiesFramesBothDirections(t *testing.T) {
 	tcpAddr := startEchoTCP(t)
 
 	sessions := session.NewMap()
-	sessions.Put("test-session-id", &session.Session{
-		Protocol:     session.ProtocolSelenium,
-		VNCAddr:      tcpAddr,
-		LastActivity: time.Now(),
-	})
+	sessions.Put("test-session-id", newVNCSession(session.ProtocolSelenium, tcpAddr))
 
 	srv := httptest.NewServer(proxy.NewVNCHandler(sessions))
 	defer srv.Close()
@@ -78,11 +83,7 @@ func TestVNCHandler_SessionNotFound_Returns404(t *testing.T) {
 
 func TestVNCHandler_VNCNotConfigured_Returns409(t *testing.T) {
 	sessions := session.NewMap()
-	sessions.Put("no-vnc-session", &session.Session{
-		Protocol:     session.ProtocolSelenium,
-		VNCAddr:      "",
-		LastActivity: time.Now(),
-	})
+	sessions.Put("no-vnc-session", newVNCSession(session.ProtocolSelenium, ""))
 
 	srv := httptest.NewServer(proxy.NewVNCHandler(sessions))
 	defer srv.Close()
@@ -102,11 +103,7 @@ func TestVNCHandler_UnreachableVNC_ClosesWithInternalError(t *testing.T) {
 	ln.Close()
 
 	sessions := session.NewMap()
-	sessions.Put("dead-vnc-session", &session.Session{
-		Protocol:     session.ProtocolSelenium,
-		VNCAddr:      deadAddr,
-		LastActivity: time.Now(),
-	})
+	sessions.Put("dead-vnc-session", newVNCSession(session.ProtocolSelenium, deadAddr))
 
 	srv := httptest.NewServer(proxy.NewVNCHandler(sessions))
 	defer srv.Close()
@@ -148,11 +145,7 @@ func TestVNCHandler_MultipleMessages(t *testing.T) {
 	tcpAddr := startEchoTCP(t)
 
 	sessions := session.NewMap()
-	sessions.Put("multi-msg-session", &session.Session{
-		Protocol:     session.ProtocolSelenium,
-		VNCAddr:      tcpAddr,
-		LastActivity: time.Now(),
-	})
+	sessions.Put("multi-msg-session", newVNCSession(session.ProtocolSelenium, tcpAddr))
 
 	srv := httptest.NewServer(proxy.NewVNCHandler(sessions))
 	defer srv.Close()
@@ -174,5 +167,43 @@ func TestVNCHandler_MultipleMessages(t *testing.T) {
 		_, got, err := conn.ReadMessage()
 		require.NoError(t, err)
 		assert.Equal(t, payload, got)
+	}
+}
+
+// TestVNCHandler_BothGoroutinesExitPromptly verifies that when one side
+// disconnects, the teardown (read deadlines + close) causes the other
+// goroutine to unblock and exit within a short window rather than hanging
+// until the OS TCP timeout fires.
+func TestVNCHandler_BothGoroutinesExitPromptly(t *testing.T) {
+	tcpAddr := startEchoTCP(t)
+
+	sessions := session.NewMap()
+	sessions.Put("prompt-exit-session", newVNCSession(session.ProtocolSelenium, tcpAddr))
+
+	srv := httptest.NewServer(proxy.NewVNCHandler(sessions))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/session/prompt-exit-session/vnc"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	require.NoError(t, err)
+
+	// Send one frame to confirm the proxy is live.
+	require.NoError(t, conn.WriteMessage(websocket.BinaryMessage, []byte("ping")))
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = conn.ReadMessage()
+	require.NoError(t, err)
+
+	// Close client side — teardown should unblock the TCP→WS goroutine promptly.
+	conn.Close()
+
+	// The handler goroutine should finish well within 500 ms (teardown sets a
+	// 100 ms read deadline on both connections). We verify indirectly by
+	// checking that the test server closes without hanging.
+	done := make(chan struct{})
+	go func() { srv.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("server did not shut down promptly after client disconnect")
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/docker-navigator/docker-session/session"
 	"github.com/gorilla/websocket"
@@ -46,16 +48,29 @@ func NewVNCHandler(sessions *session.Map) http.HandlerFunc {
 			clientConn.Close()
 			return
 		}
-		defer clientConn.Close()
-		defer tcpConn.Close()
-
 		log.Printf("[vnc] proxying session %s ↔ %s", id[:8], sess.VNCAddr)
 
-		done := make(chan struct{}, 2)
+		done := make(chan struct{})
+		var once sync.Once
+
+		// teardown closes done (unblocking the handler) then sets short deadlines
+		// to force the other pump goroutine to exit. sync.Once ensures it runs
+		// exactly once regardless of which goroutine exits first.
+		teardown := func() {
+			once.Do(func() {
+				close(done)
+				deadline := time.Now().Add(100 * time.Millisecond)
+				_ = clientConn.SetReadDeadline(deadline)
+				_ = tcpConn.SetDeadline(deadline)
+				clientConn.Close()
+				tcpConn.Close()
+			})
+		}
+		defer teardown()
 
 		// WebSocket → TCP
 		go func() {
-			defer func() { done <- struct{}{} }()
+			defer teardown()
 			for {
 				_, msg, err := clientConn.ReadMessage()
 				if err != nil {
@@ -68,8 +83,12 @@ func NewVNCHandler(sessions *session.Map) http.HandlerFunc {
 		}()
 
 		// TCP → WebSocket
+		// This goroutine is the sole writer to clientConn. When the VNC server side
+		// drops (container stops), it sends a clean WebSocket close frame before
+		// tearing down so noVNC sees clean:true ("session closed") not clean:false
+		// ("connection lost unexpectedly").
 		go func() {
-			defer func() { done <- struct{}{} }()
+			defer teardown()
 			buf := make([]byte, 32*1024)
 			for {
 				n, err := tcpConn.Read(buf)
@@ -82,6 +101,9 @@ func NewVNCHandler(sessions *session.Map) http.HandlerFunc {
 					if err != io.EOF {
 						log.Printf("[vnc] TCP read error for session %s: %v", id[:8], err)
 					}
+					// VNC server dropped — notify noVNC cleanly before closing.
+					_ = clientConn.WriteMessage(websocket.CloseMessage,
+						websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 					return
 				}
 			}

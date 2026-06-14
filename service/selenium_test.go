@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/docker-navigator/docker-session/config"
 	"github.com/docker-navigator/docker-session/service"
@@ -115,4 +116,36 @@ func TestSeleniumStarter_VNCAddrEmptyWhenNotConfigured(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, svc.VNCAddr)
+}
+
+// TestWaitHTTP_TimeoutOnHungServer verifies that waitHTTP (via StartWithCancel)
+// respects the startup timeout even when the upstream server never responds.
+// The overall timeout is 100 ms so the call must fail quickly — well before
+// the 2 s per-probe client timeout.
+func TestWaitHTTP_TimeoutOnHungServer(t *testing.T) {
+	// unblock is closed to release the hung handler before Server.Close().
+	// t.Cleanup runs in LIFO order: register Close first, unblock second so
+	// unblock fires first and lets the handler goroutine exit cleanly.
+	unblock := make(chan struct{})
+
+	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Block until teardown, then return without writing a response.
+		<-unblock
+	}))
+	t.Cleanup(hung.Close)              // registered first → runs second (LIFO)
+	t.Cleanup(func() { close(unblock) }) // registered second → runs first (LIFO)
+
+	addr := strings.TrimPrefix(hung.URL, "http://")
+	mock := &mockDockerClient{createID: "ctr-hung", inspectPorts: map[string]string{"4444": addr}}
+	cfg := config.BrowserVersion{Image: "selenoid/chrome:120.0", Port: "4444"}
+
+	start := time.Now()
+	_, err := service.NewSeleniumStarter(mock, cfg, 100*time.Millisecond).StartWithCancel()
+	elapsed := time.Since(start)
+
+	require.Error(t, err, "expected error from hung server")
+	// Must fail within 300 ms — the context deadline cancels the probe
+	// well before the OS TCP timeout or the 2 s client timeout.
+	assert.Less(t, elapsed, 300*time.Millisecond,
+		"waitHTTP took too long (%v); per-probe timeout may not be working", elapsed)
 }

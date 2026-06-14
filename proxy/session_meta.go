@@ -13,18 +13,23 @@ const (
 
 // sanitiseHeaderValue removes control characters (anything below 0x20, including
 // CR, LF, and TAB) from a header value to prevent log injection and response
-// splitting. Printable space (0x20) is preserved.
+// splitting. Printable space (0x20) is preserved. Truncates at maxHeaderLen runes.
+// Single-pass: no intermediate string allocation from strings.Map, no []rune copy.
 func sanitiseHeaderValue(s string) string {
-	s = strings.Map(func(r rune) rune {
+	var b strings.Builder
+	b.Grow(len(s))
+	count := 0
+	for _, r := range s {
 		if unicode.IsControl(r) {
-			return -1
+			continue
 		}
-		return r
-	}, s)
-	if runes := []rune(s); len(runes) > maxHeaderLen {
-		s = string(runes[:maxHeaderLen])
+		if count >= maxHeaderLen {
+			break
+		}
+		b.WriteRune(r)
+		count++
 	}
-	return s
+	return b.String()
 }
 
 // sessionName returns the X-Session-Name header value, falling back to containerID.

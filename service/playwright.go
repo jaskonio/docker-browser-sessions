@@ -91,15 +91,17 @@ func short(id string) string {
 	return id
 }
 
-// waitWS probes the container WebSocket endpoint, retrying until the full
-// HTTP upgrade succeeds. This is stricter than a TCP dial: it catches the
-// common case where the Playwright run-server process binds the port before
-// it is ready to accept WebSocket connections.
+// waitWS probes the container by completing a real WebSocket handshake and
+// immediately closing the connection. A TCP-only dial is insufficient because
+// playwright run-server (Node.js) can accept TCP connections before it is ready
+// to serve HTTP/WebSocket requests, causing the first real dial to get
+// "unexpected EOF". Only a successful WS handshake confirms the server is up.
 func waitWS(rawURL string, timeout time.Duration) error {
+	d := &websocket.Dialer{HandshakeTimeout: 2 * time.Second}
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
-		conn, _, err := websocket.DefaultDialer.Dial(rawURL, nil)
+		conn, _, err := d.Dial(rawURL, nil)
 		if err == nil {
 			conn.Close()
 			return nil
@@ -107,5 +109,5 @@ func waitWS(rawURL string, timeout time.Duration) error {
 		lastErr = err
 		time.Sleep(500 * time.Millisecond)
 	}
-	return fmt.Errorf("%s not ready for WebSocket within %v (last error: %v)", rawURL, timeout, lastErr)
+	return fmt.Errorf("%s not ready within %v (last error: %v)", rawURL, timeout, lastErr)
 }
