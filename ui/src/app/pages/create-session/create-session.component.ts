@@ -164,7 +164,7 @@ export class CreateSessionComponent {
   browserName = 'chrome';
   browserVersion = '120.0';
   sessionName = '';
-  sessionGroup = 'default';
+  sessionGroup = '';
 
   loading = false;
   createdSessionId = '';

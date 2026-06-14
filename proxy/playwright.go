@@ -3,7 +3,9 @@ package proxy
 import (
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/docker-navigator/docker-session/protect"
@@ -14,7 +16,19 @@ import (
 )
 
 var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
+	// Allow non-browser clients (CLI tools, test harnesses) that omit Origin.
+	// For browser clients, verify that the request origin matches the server host.
+	CheckOrigin: func(r *http.Request) bool {
+		origin := r.Header.Get("Origin")
+		if origin == "" {
+			return true
+		}
+		u, err := url.Parse(origin)
+		if err != nil {
+			return false
+		}
+		return u.Host == r.Host
+	},
 }
 
 // NewPlaywrightHandler returns a handler that manages the full Playwright WS session lifecycle.
@@ -74,7 +88,8 @@ func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager s
 			log.Printf("[playwright] proxying client ↔ container %s", svc.URL)
 
 			sid := uuid.New().String()
-			done := make(chan struct{})
+			var once sync.Once
+			var cancelOnce sync.Once
 
 			sessions.Put(sid, &session.Session{
 				Protocol:     session.ProtocolPlaywright,
@@ -85,24 +100,23 @@ func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager s
 				Name:         sessionName(r, svc.ContainerID),
 				Group:        sessionGroup(r),
 				Cancel: func() {
-					svc.Cancel()
-					queue.Release()
-					sessions.Remove(sid)
+					cancelOnce.Do(func() {
+						svc.Cancel()
+						queue.Release()
+						sessions.Remove(sid)
+					})
 				},
 			})
 
 			teardown := func() {
-				select {
-				case <-done:
-				default:
-					close(done)
+				once.Do(func() {
 					clientConn.Close()
 					containerConn.Close()
 					log.Printf("[playwright] session %s torn down", sid[:8])
 					if s, ok := sessions.Get(sid); ok {
 						s.Cancel()
 					}
-				}
+				})
 			}
 
 			// Client → Container
@@ -116,9 +130,7 @@ func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager s
 					if err := containerConn.WriteMessage(mt, msg); err != nil {
 						return
 					}
-					if s, ok := sessions.Get(sid); ok {
-						s.LastActivity = time.Now()
-					}
+					sessions.UpdateActivity(sid)
 				}
 			}()
 
@@ -133,6 +145,7 @@ func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager s
 					if err := clientConn.WriteMessage(mt, msg); err != nil {
 						return
 					}
+					sessions.UpdateActivity(sid)
 				}
 			}()
 		})(w, r)

@@ -65,3 +65,13 @@ func (m *Map) Len() int {
 	defer m.l.RUnlock()
 	return len(m.m)
 }
+
+// UpdateActivity updates the LastActivity field of the session identified by k
+// under the write lock, preventing data races on the time.Time field.
+func (m *Map) UpdateActivity(k string) {
+	m.l.Lock()
+	defer m.l.Unlock()
+	if s, ok := m.m[k]; ok {
+		s.LastActivity = time.Now()
+	}
+}

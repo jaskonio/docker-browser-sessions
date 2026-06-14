@@ -22,13 +22,13 @@ func NewSeleniumHandler(sessions *session.Map, queue *protect.Queue, manager ser
 		// Route existing sessions without touching the queue
 		if sid := extractSessionID(r.URL.Path); sid != "" {
 			if sess, ok := sessions.Get(sid); ok {
-				sess.LastActivity = time.Now()
 				if r.Method == http.MethodDelete {
 					proxyRequest(w, r, sess.URL)
 					sess.Cancel()
 					sessions.Remove(sid)
 					return
 				}
+				sessions.UpdateActivity(sid)
 				proxyRequest(w, r, sess.URL)
 				return
 			}
