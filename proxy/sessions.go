@@ -14,6 +14,8 @@ type sessionInfo struct {
 	ContainerID  string    `json:"containerId"`
 	VNCAddr      string    `json:"vncAddr,omitempty"`
 	LastActivity time.Time `json:"lastActivity"`
+	Name         string    `json:"name"`
+	Group        string    `json:"group"`
 }
 
 // NewSessionsHandler returns a handler that lists all active sessions as JSON.
@@ -27,6 +29,8 @@ func NewSessionsHandler(sessions *session.Map) http.HandlerFunc {
 				ContainerID:  s.ContainerID,
 				VNCAddr:      s.VNCAddr,
 				LastActivity: s.LastActivity,
+				Name:         s.Name,
+				Group:        s.Group,
 			})
 		})
 		if list == nil {

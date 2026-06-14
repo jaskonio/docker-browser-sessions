@@ -1,24 +1,44 @@
-import { Builder, Browser, By, until } from 'selenium-webdriver';
+import { WebDriver, Session, Capabilities } from 'selenium-webdriver';
+import { Executor, HttpClient } from 'selenium-webdriver/http';
 
-// El hub escucha en :4444/wd/hub y usa el capabilities body
-// para elegir qué imagen Docker lanzar (mapeado en browsers.json).
-const HUB_URL = 'http://localhost:4444/wd/hub';
+const HUB = 'http://localhost:4444/wd/hub';
+
+// Crea una sesión pasando nombre y grupo como headers HTTP.
+// El Builder de selenium-webdriver no soporta headers custom en la creación,
+// por eso se usa fetch directamente y se adjunta al driver.
+async function createSession(name: string, group = 'default'): Promise<WebDriver> {
+  const res = await fetch(`${HUB}/session`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Session-Name': name,
+      'X-Session-Group': group,
+    },
+    body: JSON.stringify({
+      capabilities: {
+        alwaysMatch: { browserName: 'chrome', browserVersion: '120.0' },
+      },
+    }),
+  });
+
+  if (!res.ok) throw new Error(`Session creation failed: ${res.status} ${await res.text()}`);
+
+  const json = await res.json();
+  const sessionId: string = json.value?.sessionId ?? json.sessionId;
+  const caps = new Capabilities(json.value?.capabilities ?? {});
+
+  const executor = new Executor(new HttpClient(HUB));
+  return new WebDriver(Promise.resolve(new Session(sessionId, caps)), executor);
+}
 
 async function main() {
-  const driver = await new Builder()
-    .forBrowser(Browser.CHROME)
-    .usingServer(HUB_URL)
-    .build();
+  const driver = await createSession('demo-selenium', 'examples');
 
   try {
     await driver.get('https://example.com');
 
     const title = await driver.getTitle();
     console.log('Title:', title);
-
-    const heading = await driver.findElement(By.css('h1'));
-    await driver.wait(until.elementIsVisible(heading), 5000);
-    console.log('Heading:', await heading.getText());
   } finally {
     // DELETE /wd/hub/session/:id → el hub para y elimina el container
     await driver.quit();

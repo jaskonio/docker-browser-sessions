@@ -163,6 +163,8 @@ export class CreateSessionComponent {
   protocol: 'selenium' | 'playwright' = 'selenium';
   browserName = 'chrome';
   browserVersion = '120.0';
+  sessionName = '';
+  sessionGroup = 'default';
 
   loading = false;
   createdSessionId = '';
@@ -200,6 +202,8 @@ export class CreateSessionComponent {
       this.createdSessionId = await this.svc.createSeleniumSession({
         browserName: this.browserName,
         browserVersion: this.browserVersion,
+        name:  this.sessionName  || undefined,
+        group: this.sessionGroup || undefined,
       });
     } catch (e: any) {
       this.error = e?.response?.data ?? e?.message ?? 'Failed to create session';

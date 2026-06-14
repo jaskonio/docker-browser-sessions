@@ -10,7 +10,12 @@ const TARGETS = [
 ];
 
 async function main() {
-  const browser = await chromium.connect(HUB_URL);
+  const browser = await chromium.connect(HUB_URL, {
+    headers: {
+      'X-Session-Name': 'screenshot-batch',
+      'X-Session-Group': 'examples',
+    },
+  });
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 
   for (const target of TARGETS) {

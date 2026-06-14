@@ -49,6 +49,28 @@
           </div>
         </div>
 
+        <div class="field">
+          <label class="field-label" for="sessionName">Name</label>
+          <input
+            id="sessionName"
+            type="text"
+            [(ngModel)]="sessionName"
+            name="sessionName"
+            placeholder="Optional – defaults to container ID"
+          />
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="sessionGroup">Group</label>
+          <input
+            id="sessionGroup"
+            type="text"
+            [(ngModel)]="sessionGroup"
+            name="sessionGroup"
+            placeholder="default"
+          />
+        </div>
+
         <div class="form-actions">
           <button type="button" class="btn-cancel" routerLink="/">Cancel</button>
           <button type="submit" class="btn-submit" [disabled]="loading">

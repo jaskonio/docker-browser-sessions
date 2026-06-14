@@ -8,6 +8,8 @@ async function main() {
   console.log(`Connecting to ${HUB_URL} ...`);
   const browser = await chromium.connect(HUB_URL, {
     headers: {
+      'X-Session-Name': 'demo-playwright-vnc',
+      'X-Session-Group': 'examples',
       // playwright run-server reads this header to set browser launch options.
       // headless:false is required for the browser to render on the Xvfb display
       // that x11vnc is capturing. Without it Chromium runs headless and is invisible in VNC.

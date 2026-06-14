@@ -30,6 +30,7 @@
       <table>
         <thead>
           <tr>
+            <th>Name</th>
             <th>Session ID</th>
             <th>Protocol</th>
             <th>Container</th>
@@ -41,6 +42,14 @@
         <tbody>
           @for (session of sessions; track session.id) {
             <tr>
+              <td>
+                <div style="display:flex;flex-direction:column;gap:4px">
+                  <span class="session-id" [title]="session.name">{{ session.name }}</span>
+                  <span class="badge" style="width:fit-content;background:rgba(255,255,255,0.06);color:var(--outline);font-size:10px">
+                    {{ session.group }}
+                  </span>
+                </div>
+              </td>
               <td>
                 <span class="session-id" [title]="session.id">
                   {{ truncate(session.id, 20) }}

@@ -11,7 +11,12 @@ function label(tag: string) {
 async function newSession(tag: string): Promise<{ browser: Browser; ctx: BrowserContext; page: Page }> {
   const log = label(tag);
   log(`connecting…`);
-  const browser = await chromium.connect(HUB_URL);
+  const browser = await chromium.connect(HUB_URL, {
+    headers: {
+      'X-Session-Name': tag,
+      'X-Session-Group': 'features-demo',
+    },
+  });
   const ctx = await browser.newContext({
     viewport: { width: 1280, height: 720 },
     permissions: ['camera', 'microphone', 'geolocation'],

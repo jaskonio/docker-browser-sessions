@@ -7,11 +7,15 @@ export interface Session {
   containerId: string;
   vncAddr?: string;
   lastActivity: string;
+  name: string;
+  group: string;
 }
 
 export interface CreateSessionPayload {
   browserName: string;
   browserVersion: string;
+  name?: string;
+  group?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -33,14 +37,22 @@ export class SessionService {
   }
 
   async createSeleniumSession(payload: CreateSessionPayload): Promise<string> {
-    const { data } = await axios.post(`${this.base}/wd/hub/session`, {
-      capabilities: {
-        alwaysMatch: {
-          browserName: payload.browserName,
-          browserVersion: payload.browserVersion,
+    const headers: Record<string, string> = {};
+    if (payload.name?.trim())  headers['X-Session-Name']  = payload.name.trim();
+    if (payload.group?.trim()) headers['X-Session-Group'] = payload.group.trim();
+
+    const { data } = await axios.post(
+      `${this.base}/wd/hub/session`,
+      {
+        capabilities: {
+          alwaysMatch: {
+            browserName: payload.browserName,
+            browserVersion: payload.browserVersion,
+          },
         },
       },
-    });
+      { headers },
+    );
     // WebDriver response: { value: { sessionId } } or { sessionId }
     return data?.value?.sessionId ?? data?.sessionId ?? '';
   }

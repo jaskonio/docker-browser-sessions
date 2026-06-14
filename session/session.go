@@ -20,6 +20,8 @@ type Session struct {
 	Cancel       func()
 	LastActivity time.Time
 	VNCAddr      string // empty if VNC is not configured for this session
+	Name         string
+	Group        string
 }
 
 type Map struct {
