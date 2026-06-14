@@ -170,6 +170,30 @@ func TestVNCHandler_MultipleMessages(t *testing.T) {
 	}
 }
 
+// TestVNCHandler_AllowsBrowserOrigin verifies that the VNC WebSocket upgrade
+// succeeds even when the Origin header differs from r.Host — the scenario that
+// occurs when the browser connects through a reverse proxy (nginx or Angular
+// dev proxy with changeOrigin:true). A strict Origin==Host check would reject
+// all UI-driven VNC connections.
+func TestVNCHandler_AllowsBrowserOrigin(t *testing.T) {
+	tcpAddr := startEchoTCP(t)
+
+	sessions := session.NewMap()
+	sessions.Put("origin-test-session", newVNCSession(session.ProtocolSelenium, tcpAddr))
+
+	srv := httptest.NewServer(proxy.NewVNCHandler(sessions))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/session/origin-test-session/vnc"
+
+	// Simulate a browser Origin that does NOT match the server Host.
+	headers := http.Header{"Origin": {"http://localhost:4200"}}
+	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, headers)
+	require.NoError(t, err, "VNC upgrade must succeed even with a cross-host Origin header")
+	assert.Equal(t, http.StatusSwitchingProtocols, resp.StatusCode)
+	conn.Close()
+}
+
 // TestVNCHandler_BothGoroutinesExitPromptly verifies that when one side
 // disconnects, the teardown (read deadlines + close) causes the other
 // goroutine to unblock and exit within a short window rather than hanging

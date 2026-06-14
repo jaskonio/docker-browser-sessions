@@ -13,6 +13,16 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// vncUpgrader does not enforce Origin — VNC sessions are already gated by a
+// valid session ID and VNCAddr, so CSRF protection via origin check is
+// redundant. The shared playwright upgrader IS strict because it controls
+// container creation (a higher-privilege action). Browser clients connecting
+// through a reverse proxy send an Origin that differs from r.Host; rejecting
+// them here would block all UI-driven VNC connections.
+var vncUpgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool { return true },
+}
+
 // NewVNCHandler returns a handler that proxies WebSocket → raw TCP to the container VNC port.
 // Route: GET /session/{id}/vnc (WebSocket upgrade required).
 func NewVNCHandler(sessions *session.Map) http.HandlerFunc {
@@ -33,7 +43,7 @@ func NewVNCHandler(sessions *session.Map) http.HandlerFunc {
 			return
 		}
 
-		clientConn, err := upgrader.Upgrade(w, r, nil)
+		clientConn, err := vncUpgrader.Upgrade(w, r, nil)
 		if err != nil {
 			log.Printf("[vnc] WS upgrade failed for session %s: %v", id[:8], err)
 			return
