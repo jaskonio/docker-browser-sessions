@@ -1,29 +1,4 @@
 {
-  "browsers": {
-    "chrome": {
-      "default": "120.0",
-      "versions": {
-        "120.0": {
-          "image": "selenoid/chrome:120.0",
-          "port": "4444"
-        },
-        "120.0-vnc": {
-          "image": "selenoid/vnc:chrome_120.0",
-          "port": "4444",
-          "vnc_port": "5900"
-        }
-      }
-    },
-    "firefox": {
-      "default": "121.0",
-      "versions": {
-        "121.0": {
-          "image": "selenoid/firefox:121.0",
-          "port": "4444"
-        }
-      }
-    }
-  },
   "playwright": {
     "1.60.0": {
       "image": "mcr.microsoft.com/playwright:v1.60.0-noble",
