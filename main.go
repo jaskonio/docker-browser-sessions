@@ -66,7 +66,7 @@ func main() {
 		startupTimeout  = flag.Duration("startup-timeout", envDuration("DOCKER_SESSION_STARTUP_TIMEOUT", 30*time.Second), "Container startup timeout")
 		idleTimeout     = flag.Duration("idle-timeout", envDuration("DOCKER_SESSION_IDLE_TIMEOUT", 5*time.Minute), "Session idle timeout")
 		containerHost   = flag.String("container-host", envString("DOCKER_SESSION_CONTAINER_HOST", "127.0.0.1"), "Host used to reach Docker port bindings (use host.docker.internal when running inside Docker)")
-		prefetch        = flag.Bool("prefetch", false, "Pull all configured images at startup in the background")
+		prefetch        = flag.Bool("prefetch", false, "Pull all configured images at startup before accepting traffic")
 	)
 	flag.Parse()
 
@@ -80,17 +80,7 @@ func main() {
 	log.Printf("[docker-session] version=%s built=%s", Version, BuildTime)
 
 	if *prefetch {
-		for _, img := range cfg.AllImages() {
-			img := img
-			go func() {
-				log.Printf("[prefetch] pulling %s", img)
-				if _, err := dc.ImagePull(context.Background(), img); err != nil {
-					log.Printf("[prefetch] %s: %v", img, err)
-					return
-				}
-				log.Printf("[prefetch] %s ready", img)
-			}()
-		}
+		prefetchImages(dc, cfg.AllImages())
 	}
 
 	sessions := session.NewMap()
@@ -172,6 +162,32 @@ func main() {
 	defer cancel()
 	_ = srv.Shutdown(ctx)
 	log.Println("[docker-session] stopped")
+}
+
+// prefetchImages pulls all unique Docker images in parallel, blocking until
+// every pull attempt completes. Per-image failures are logged but do not abort
+// startup — the hub continues with whatever images were successfully pulled.
+func prefetchImages(dc service.DockerClient, images []string) {
+	if len(images) == 0 {
+		return
+	}
+	log.Printf("[prefetch] pulling %d unique image(s) in parallel", len(images))
+	var wg sync.WaitGroup
+	for _, img := range images {
+		img := img
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			log.Printf("[prefetch] pulling %s", img)
+			if _, err := dc.ImagePull(context.Background(), img); err != nil {
+				log.Printf("[prefetch] %s: %v", img, err)
+				return
+			}
+			log.Printf("[prefetch] %s ready", img)
+		}()
+	}
+	wg.Wait()
+	log.Printf("[prefetch] all pull attempts completed (%d total)", len(images))
 }
 
 func reapIdleSessions(sessions *session.Map, idleTimeout time.Duration) {

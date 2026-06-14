@@ -43,7 +43,7 @@ func NewSeleniumHandler(sessions *session.Map, queue *protect.Queue, manager ser
 				return
 			}
 
-			svc, err := starter.StartWithCancel()
+			svc, err := starter.StartWithCancel(r.Context())
 			if err != nil {
 				queue.Drop()
 				http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -51,12 +51,11 @@ func TestPlaywrightHandler_FramesPassThroughBothDirections(t *testing.T) {
 	containerSrv, fromClient, toClient := containerWS(t)
 	defer containerSrv.Close()
 
-	cancelCalled := false
 	svc := &service.StartedService{
 		URL:         wsURL(containerSrv),
 		Protocol:    session.ProtocolPlaywright,
 		ContainerID: "pw-001",
-		Cancel:      func() { cancelCalled = true },
+		Cancel:      func() {},
 	}
 
 	sessions := session.NewMap()
@@ -86,7 +85,6 @@ func TestPlaywrightHandler_FramesPassThroughBothDirections(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "world", string(reply))
 
-	_ = cancelCalled
 }
 
 func TestPlaywrightHandler_ClientClose_CancelsSession(t *testing.T) {

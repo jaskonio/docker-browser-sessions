@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"errors"
 	"log"
+	"math/rand"
 	"net/http"
 	"net/url"
 	"strings"
@@ -53,7 +55,7 @@ func NewPlaywrightHandler(sessions *session.Map, queue *protect.Queue, manager s
 				return
 			}
 
-			svc, err := starter.StartWithCancel()
+			svc, err := starter.StartWithCancel(r.Context())
 			if err != nil {
 				log.Printf("[playwright] start failed: %v", err)
 				queue.Drop()
@@ -174,13 +176,23 @@ func forwardHeaders(h http.Header) http.Header {
 	return fwd
 }
 
+// Overrideable for testing to avoid real waits in retry-loop tests.
+var timeSleep = time.Sleep
+
 // dialContainerWS attempts a WebSocket dial up to maxAttempts times, forwarding headers.
+// Between retries it applies exponential backoff with jitter (200ms base, 3s cap).
 func dialContainerWS(url string, headers http.Header, maxAttempts int) (*websocket.Conn, error) {
+	if maxAttempts <= 0 {
+		return nil, errors.New("dialContainerWS: maxAttempts must be > 0")
+	}
+	baseDelay := 200 * time.Millisecond
+	maxDelay := 3 * time.Second
 	var lastErr error
 	for i := 0; i < maxAttempts; i++ {
 		if i > 0 {
-			log.Printf("[playwright] dial retry %d/%d to %s", i+1, maxAttempts, url)
-			time.Sleep(500 * time.Millisecond)
+			delay := jitteredDelay(i-1, baseDelay, maxDelay)
+			log.Printf("[playwright] dial retry %d/%d to %s (wait=%s)", i+1, maxAttempts, url, delay)
+			timeSleep(delay)
 		}
 		conn, _, err := websocket.DefaultDialer.Dial(url, headers)
 		if err == nil {
@@ -189,4 +201,29 @@ func dialContainerWS(url string, headers http.Header, maxAttempts int) (*websock
 		lastErr = err
 	}
 	return nil, lastErr
+}
+
+// jitteredDelay returns an exponential backoff duration with random jitter.
+// attempt is 0-based: the first retry gets base, the second gets 2*base, etc.
+// Each delay is multiplied by a random factor in [0.5, 1.0) and capped at max.
+func jitteredDelay(attempt int, base, max time.Duration) time.Duration {
+	d := base
+	for i := 0; i < attempt; i++ {
+		d *= 2
+		if d >= max {
+			d = max
+			break
+		}
+	}
+	if d > max {
+		d = max
+	}
+	if d <= 0 {
+		d = base
+	}
+	jitter := time.Duration(float64(d) * (0.5 + rand.Float64()*0.5))
+	if jitter < time.Millisecond {
+		jitter = time.Millisecond
+	}
+	return jitter
 }

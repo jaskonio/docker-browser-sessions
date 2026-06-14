@@ -23,6 +23,12 @@ var vncUpgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
+// vncBufPool pools 32 KiB TCP read buffers so they are reused across VNC
+// connections instead of allocating per connection.
+var vncBufPool = sync.Pool{
+	New: func() any { return make([]byte, 32*1024) },
+}
+
 // NewVNCHandler returns a handler that proxies WebSocket → raw TCP to the container VNC port.
 // Route: GET /session/{id}/vnc (WebSocket upgrade required).
 func NewVNCHandler(sessions *session.Map) http.HandlerFunc {
@@ -97,9 +103,11 @@ func NewVNCHandler(sessions *session.Map) http.HandlerFunc {
 		// drops (container stops), it sends a clean WebSocket close frame before
 		// tearing down so noVNC sees clean:true ("session closed") not clean:false
 		// ("connection lost unexpectedly").
+		// The TCP read buffer is pooled to avoid allocating 32 KiB per connection.
 		go func() {
 			defer teardown()
-			buf := make([]byte, 32*1024)
+			buf := vncBufPool.Get().([]byte)
+			defer vncBufPool.Put(buf)
 			for {
 				n, err := tcpConn.Read(buf)
 				if n > 0 {
